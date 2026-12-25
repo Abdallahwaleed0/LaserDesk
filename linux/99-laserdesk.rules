@@ -1,0 +1,3 @@
+# Linux udev rule: lets normal users access JCZ LMC laser boards.
+# sudo cp 99-laserdesk.rules /etc/udev/rules.d/ && sudo udevadm control --reload   (then unplug and plug in the board)
+SUBSYSTEM=="usb", ATTR{idVendor}=="9588", ATTR{idProduct}=="9899", MODE="0666"

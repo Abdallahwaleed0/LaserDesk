@@ -1,0 +1,27 @@
+[workspace]
+members = ["core", "app"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0-alpha.13"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+strip = true
+panic = "unwind" # the laser worker catches panics so that it can still switch the laser off
+
+# iced 0.14 places the caret of right-to-left text wrongly; see vendor/iced_graphics/src/text/editor.rs
+[patch.crates-io]
+iced_graphics = { path = "vendor/iced_graphics" }

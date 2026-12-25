@@ -1,0 +1,38 @@
+[package]
+name = "laserdesk-core"
+description = "LaserDesk engine: drawing, text, hatch and JCZ LMC laser control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+datamatrix = "0.4"
+fast_image_resize = "5"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tiff", "webp"] }
+log = "0.4"
+lopdf = { version = "0.48", default-features = false }
+memmap2 = "0.9"
+qrcode = { version = "0.15", default-features = false }
+regex = "1"
+rusb = { version = "0.9", features = ["vendored"] }
+rustybuzz = "0.20"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+unicode-bidi = "0.3"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "cookies"] }
+url = "2"
+usvg = "0.51"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+flate2 = "1"
