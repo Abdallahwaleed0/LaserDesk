@@ -96,5 +96,5 @@ To use LaserDesk again later, repeat Step 3. Switching back and forth does no ha
 ## Status
 
 These steps are the standard way to use a JCZ board with libusb programs, and they were written from how
-LaserDesk's connection code behaves. LaserDesk itself has so far been tested against a **simulated board
-only**. Please report what happens on your machine.
+LaserDesk's connection code behaves. LaserDesk works on the developer's laser; other boards have
+not been tried yet. Please report what happens on your machine.

@@ -12,7 +12,7 @@ copies the settings from `%APPDATA%\GalvoForge` if that folder is there, and it 
 under the old name. The old Python version (LaserDesk 0.23) cannot open projects saved by this version.
 
 ## First test on a real laser
-This version was tested with a simulated board only. For the first test keep the emergency stop in reach, wear
+LaserDesk works on the developer's laser, but your board, laser and lens may differ. For the first test keep the emergency stop in reach, wear
 your laser glasses, use low power on scrap material, and check in this order: Red light, a small square, Stop (F4)
 during a long mark.
 

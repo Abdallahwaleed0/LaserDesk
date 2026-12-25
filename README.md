@@ -10,11 +10,11 @@ the best open alternative to EZCAD2: a modern window, real Arabic text, tags tha
 website, camera positioning, and it opens your old `.ezd` files.
 
 > [!WARNING]
-> **Alpha software, and a laser can blind and burn.** Version 1.0.0-alpha.13 passes its automatic
-> tests against a **simulated board**. It has not yet been confirmed on a real machine by the
-> developer of this version. For your first test: laser glasses on, emergency stop in reach, low power
-> on scrap, and check **Red light**, then a small square, then **Stop (F4)** during a long mark.
-> You use it at your own risk (MIT licence, no warranty).
+> **A laser can blind and burn.** LaserDesk is alpha software. The developer has tested it on a real
+> galvo laser, where it marks correctly, and it passes its automatic tests against a simulated board.
+> Other boards, lasers and lenses can behave differently. For your first test: laser glasses on,
+> emergency stop in reach, low power on scrap, and check **Red light**, then a small square, then
+> **Stop (F4)** during a long mark. You use it at your own risk (MIT licence, no warranty).
 
 ## Contents
 
@@ -97,7 +97,7 @@ website, camera positioning, and it opens your old `.ezd` files.
 | Opens `.ezd` files | Yes (import and batch convert) | Yes (its own format) |
 | Runs on | Windows; builds on Linux and macOS (not tested there with a laser) | Windows |
 | Tags straight from a website | Yes | No |
-| Tested on real machines | **Not yet for this version** | Yes, for many years |
+| Tested on real machines | Yes, on the developer's machine; few others so far | Yes, for many years |
 
 LaserDesk does not yet have everything EZCAD2 has. See [what is not there yet](#what-is-not-there-yet).
 EZCAD is a product of Beijing JCZ Technology. LaserDesk is an independent project and is not connected
@@ -161,7 +161,7 @@ tests check that the Rust engine sends the same commands to the board.
 
 ## What is not there yet
 
-- Confirmation on real machines. This is the most important missing piece: please report your results.
+- Reports from many different machines. It works on the developer's laser; please report how it does on yours.
 - Input / output and wait steps inside a job (for automatic feeding).
 - True grayscale photos, where laser power follows brightness. Photos are marked as dots today.
 - Arabic menus. Arabic text on the field works.
