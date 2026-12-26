@@ -175,6 +175,7 @@ impl App {
             State::Light => ("Red light on", RED),
             State::Waiting => ("Waiting for the footswitch", AMBER),
             State::Marking => ("Marking", RED),
+            State::Paused => ("Paused, laser off", AMBER),
             State::Turning => ("Rotary turns", RED),
         };
         let folder = self.desk.inbox.mode == "folder";

@@ -1,6 +1,6 @@
 //! Pictures: dots of black and white (dithering), marked as short lines.
 
-use crate::entity::params;
+use crate::entity::{Grey, GreyRow, params};
 use crate::geometry::{Matrix, Pt};
 use crate::{Error, Result, err};
 use base64::Engine;
@@ -8,6 +8,9 @@ use base64::engine::general_purpose::STANDARD;
 use image::GrayImage;
 use std::io::Cursor;
 use std::sync::Arc;
+
+/// Steps of power in a grey picture. More cannot be told apart on a marked part.
+const GREY_STEPS: u32 = 32;
 
 /// More dots than this would need several GB of memory.
 const MAX_DOTS: f64 = 400e6;
@@ -19,8 +22,10 @@ params!(ImageParams {
     dpi: f64 = 2000.0,
     /// from the picture file, 0 = unknown
     file_dpi: f64 = 0.0,
-    /// threshold | floyd | ordered | jarvis
+    /// threshold | floyd | ordered | jarvis | grey
     dither: String = "floyd".into(),
+    /// grey only: percent of power for the lightest grey
+    grey_min_power: f64 = 10.0,
     threshold: f64 = 128.0,
     invert: bool = false,
     brightness: f64 = 1.0,
@@ -122,8 +127,16 @@ impl ImageParams {
         Ok(img)
     }
 
-    /// Which dots to burn, rows from the top. `scan_angle` turns the picture first.
-    fn dots(&self) -> Result<(Vec<bool>, usize, usize)> {
+    /// True when the power follows the brightness, instead of dots of one power.
+    pub fn is_grey(&self) -> bool {
+        self.dither == "grey"
+    }
+
+    /// The adjusted picture at marking resolution, rows from the top. `scan_angle` turns it first.
+    fn pixels(&self) -> Result<(Vec<u8>, usize, usize)> {
+        if self.dpi <= 0.0 || self.width_mm <= 0.0 {
+            return err("The picture needs a size and a resolution above zero");
+        }
         let src = self.grey()?;
         let k = self.dpi / 25.4;
         let h_mm = self.width_mm * f64::from(src.height()) / f64::from(src.width());
@@ -146,7 +159,7 @@ impl ImageParams {
         if self.scan_angle != 0.0 {
             (px, w, h) = turn(&px, w, h, self.scan_angle);
         }
-        Ok((self.dither(&px, w, h), w, h))
+        Ok((px, w, h))
     }
 
     fn adjust(&self, px: &mut [u8]) {
@@ -185,10 +198,8 @@ impl ImageParams {
 
     /// One line for every run of dots, in the order they are marked.
     pub fn raster_lines(&self) -> Result<Vec<[Pt; 2]>> {
-        if self.dpi <= 0.0 || self.width_mm <= 0.0 {
-            return err("The picture needs a size and a resolution above zero");
-        }
-        let (dots, w, h) = self.dots()?;
+        let (px, w, h) = self.pixels()?;
+        let dots = self.dither(&px, w, h);
         let pitch = 25.4 / self.dpi;
         let top = h as f64 * pitch;
         let mut out = Vec::new();
@@ -211,13 +222,68 @@ impl ImageParams {
                 out[first..].iter_mut().for_each(|l| l.reverse());
             }
         }
-        if self.scan_angle != 0.0 {
-            let m = Matrix::translate(self.width_mm / 2.0, self.height_mm()? / 2.0)
-                .then_inner(Matrix::rotate(self.scan_angle))
-                .then_inner(Matrix::translate(-(w as f64) * pitch / 2.0, -top / 2.0));
+        if let Some(m) = self.turned_back(w, h)? {
             out.iter_mut().flatten().for_each(|p| *p = m.apply(*p));
         }
         Ok(out)
+    }
+
+    /// From the turned picture back to its place on the field.
+    fn turned_back(&self, w: usize, h: usize) -> Result<Option<Matrix>> {
+        if self.scan_angle == 0.0 {
+            return Ok(None);
+        }
+        let pitch = 25.4 / self.dpi;
+        Ok(Some(
+            Matrix::translate(self.width_mm / 2.0, self.height_mm()? / 2.0)
+                .then_inner(Matrix::rotate(self.scan_angle))
+                .then_inner(Matrix::translate(-(w as f64) * pitch / 2.0, -(h as f64) * pitch / 2.0)),
+        ))
+    }
+
+    /// True grey: rows of joined pieces, each with its own darkness. White is left out, so a row can
+    /// have several parts.
+    pub fn grey_rows(&self) -> Result<Grey> {
+        let (px, w, h) = self.pixels()?;
+        let pitch = 25.4 / self.dpi;
+        let steps = GREY_STEPS - 1;
+        let step = |v: u8| ((255 - u32::from(v)) * steps + 127) / 255;
+        let mut rows: Vec<GreyRow> = Vec::new();
+        for (r, row) in px.chunks(w).enumerate() {
+            let y = (h as f64 - r as f64 - 0.5) * pitch;
+            let first = rows.len();
+            let mut joined = false;
+            let mut c = 0;
+            while c < w {
+                let (start, now) = (c, step(row[c]));
+                while c < w && step(row[c]) == now {
+                    c += 1;
+                }
+                if now == 0 {
+                    joined = false;
+                    continue;
+                }
+                if !joined {
+                    rows.push(GreyRow { points: vec![[start as f64 * pitch, y]], levels: vec![] });
+                    joined = true;
+                }
+                if let Some(part) = rows.last_mut() {
+                    part.points.push([c as f64 * pitch, y]);
+                    part.levels.push((now * 255 / steps) as u8);
+                }
+            }
+            if self.bidirectional && r % 2 == 1 {
+                rows[first..].reverse();
+                for part in &mut rows[first..] {
+                    part.points.reverse();
+                    part.levels.reverse();
+                }
+            }
+        }
+        if let Some(m) = self.turned_back(w, h)? {
+            rows.iter_mut().flat_map(|r| &mut r.points).for_each(|p| *p = m.apply(*p));
+        }
+        Ok(Grey { rows, min_power: self.grey_min_power })
     }
 }
 
@@ -337,6 +403,29 @@ mod tests {
                 assert!((burned(&p) - want).abs() < 0.04, "{dither} {grey}: {}", burned(&p));
             }
         }
+    }
+
+    #[test]
+    fn true_grey_follows_the_brightness() {
+        // left half black, then mid grey, then white
+        let mut p = picture(|x, _| [0, 0, 128, 255][x as usize / 5], 20, 20);
+        p.dither = "grey".into();
+        p.grey_min_power = 20.0;
+        let g = p.grey_rows().unwrap();
+        assert_eq!(g.rows.len(), 100, "one line per row, and white ends it");
+        for (i, r) in g.rows.iter().enumerate() {
+            assert_eq!(r.points.len(), r.levels.len() + 1);
+            let (dark, light) = if i % 2 == 0 { (r.levels[0], *r.levels.last().unwrap()) } else { (*r.levels.last().unwrap(), r.levels[0]) };
+            assert_eq!(dark, 255);
+            assert!(light < 130, "{light}");
+            assert!(r.points.iter().all(|q| q[0] < 7.7));
+        }
+        assert!((g.power(255, 60.0) - 60.0).abs() < 1e-9 && g.power(1, 60.0) < 21.0 && g.power(1, 60.0) > 20.0);
+        // the least power is never above the power of the pen
+        assert!(g.power(1, 10.0) <= 10.0);
+        // turned by 90 degrees it stays in place
+        p.scan_angle = 90.0;
+        assert!(p.grey_rows().unwrap().rows.iter().flat_map(|r| &r.points).all(|q| q[0] < 7.7 && q[0] > -0.1 && q[1] > -0.1 && q[1] < 10.1));
     }
 
     #[test]

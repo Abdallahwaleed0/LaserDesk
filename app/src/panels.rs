@@ -241,7 +241,7 @@ impl App {
             _ => ("Problem", RED),
         };
         let m = t.minutes();
-        let age = if m < 1 { tr("now").into() } else if m < 60 { format!("{m} min") } else if m < 48 * 60 { format!("{} h", m / 60) } else { format!("{} d", m / 1440) };
+        let age = if m < 1 { tr("now").into() } else if m < 60 { format!("{m} {}", tr("min")) } else if m < 48 * 60 { format!("{} {}", m / 60, tr("h")) } else { format!("{} {}", m / 1440, tr("d")) };
         let mut state = tr(name).to_owned();
         if t.marks > 1 {
             state += &format!(" × {}", t.marks);
@@ -409,6 +409,7 @@ impl App {
         let ready = matches!(self.state, State::Idle | State::Light);
         let now = match self.state {
             State::Light => "Red light is on  /  الضوء الأحمر يعمل",
+            State::Paused => "Paused  /  متوقف مؤقتاً",
             State::Marking | State::Waiting => "Marking  /  جاري الحفر",
             _ if self.settings.simulate => "Simulator, no laser  /  محاكاة بدون ليزر",
             _ => "",
@@ -457,6 +458,7 @@ impl App {
             Sure::Template(n) => ("Delete this template?", format!("\"{n}\" {}", tr("cannot be brought back.")), "Delete"),
             Sure::Replace(n) => ("Replace this template?", format!("{} \"{n}\". {}", tr("There is already a template"), tr("Its old design is lost.")), "Replace"),
             Sure::Preset(n) => ("Delete this preset?", format!("\"{n}\" {}", tr("cannot be brought back.")), "Delete"),
+            Sure::Unsaved(_) => ("Delete this unsaved work?", tr("It cannot be brought back.").to_owned(), "Delete"),
             Sure::Jig(n) => ("Delete this jig layout?", format!("\"{n}\" {}", tr("cannot be brought back.")), "Delete"),
         };
         let inside = column![

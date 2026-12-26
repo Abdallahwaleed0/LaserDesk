@@ -40,7 +40,7 @@ macro_rules! icons {
         }
     };
 }
-icons!(new open save imp undo redo grp ungrp ctr gear select line rect ellipse copy paste trash polygon star text point spiral qr up down red mark stop zoomsel field mirror_h mirror_v rot_l rot_r eye arc measure calib template jig circle moveby copyby rotateby offset menu pan material arctext hatch array fillet snap cut selall align search typehere angle barcode image serial inbox globe tag usb export info grid al_left al_center al_right f_font pen dxf f_x f_y f_w f_h f_height f_widthr f_italic f_spacing f_linesp f_arcr f_name clock sliders bulb chev_right chev_down spin_up spin_down dm);
+icons!(new open save imp undo redo grp ungrp ctr gear select line rect ellipse copy paste trash polygon star text point spiral qr up down red mark stop zoomsel field mirror_h mirror_v rot_l rot_r eye arc measure calib template jig circle moveby copyby rotateby offset menu pan material arctext hatch array fillet snap cut selall align search typehere angle barcode image serial inbox globe tag usb export info grid al_left al_center al_right f_font pen dxf f_x f_y f_w f_h f_height f_widthr f_italic f_spacing f_linesp f_arcr f_name clock sliders bulb chev_right chev_down spin_up spin_down dm pause play start history);
 
 pub fn edge(color: Color, radius: f32) -> Border {
     Border { color, width: 1.0, radius: radius.into() }

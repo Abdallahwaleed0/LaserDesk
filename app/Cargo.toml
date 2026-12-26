@@ -17,9 +17,14 @@ rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 # the USB camera for camera positioning (Windows Media Foundation)
 [target.'cfg(windows)'.dependencies]
 nokhwa = { version = "0.10", features = ["input-msmf"] }
+# the sound at the end of a mark
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio"] }
 
 [build-dependencies]
 winresource = "0.1"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+iced_runtime = "0.14"

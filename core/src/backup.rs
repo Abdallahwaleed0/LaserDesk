@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const EXTENSION: &str = "ldbackup";
-const FILES: [&str; 6] = ["device.json", "presets.json", "jig.json", "camera.json", "panels.json", "website.json"];
+const FILES: [&str; 7] = ["history.jsonl", "device.json", "presets.json", "jig.json", "camera.json", "panels.json", "website.json"];
 const FOLDERS: [&str; 3] = ["templates", "jigs", "fonts"];
 /// Larger files are left out (a font or a template is far smaller).
 const LARGEST: u64 = 40 * 1024 * 1024;

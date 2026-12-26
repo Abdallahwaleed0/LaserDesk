@@ -123,6 +123,7 @@ impl App {
                 big(Icon::save, "Save", "Save (Ctrl+S)", d(Do::Save), false),
                 big(Icon::save, "Save as", "Save under another name (Ctrl+Shift+S)", d(Do::SaveAs), false),
             ]),
+            group("Recent projects", self.recent_list()),
             group("Bring in", vec![
                 big(Icon::imp, "Import", "Add a drawing or picture: SVG, DXF, PLT, AI, EZCAD (.ezd), PNG, JPG, BMP (Ctrl+I)", d(Do::Import), false),
                 big(Icon::dxf, "Convert\nEZCAD files", "Turn many .ezd files into LaserDesk projects", x(Extra::Convert), false),
@@ -281,7 +282,8 @@ impl App {
             ]),
             group("Run", vec![
                 big(Icon::red, "Red light", "Show the place of the job with the red light (F1)", ready.then_some(Message::Do(Do::Light)), self.state == State::Light),
-                big(Icon::mark, "Mark", "Mark the job (F2)", ready.then_some(Message::Do(Do::Mark)), false),
+                big(Icon::start, "Mark", "Mark the job (F2)", ready.then_some(Message::Do(Do::Mark)), false),
+                big(Icon::play, "Preview", "Watch the laser lines on the screen before you mark (Ctrl+P)", (!self.state.is_busy()).then_some(Message::Preview(crate::preview::Prev::Open)), false),
                 big(Icon::stop, "Stop", "Stop at once (F4)", d(Do::Stop), false),
                 big(Icon::array, "In parts", "A design bigger than the field: mark it part by part and move the workpiece in between", (!self.state.is_busy()).then_some(Message::Part(crate::parts::Part::Open)), false),
             ]),
@@ -289,7 +291,7 @@ impl App {
                 big(Icon::jig, "Jig", "Several tags in one run", m(More::Jig), false),
                 big(Icon::inbox, "Fill jig", "Put the chosen tags into the jig", m(More::FillJig), false),
             ]),
-            group("Tools", vec![lines(vec![
+            group("Tools", vec![big(Icon::history, "History", "Every finished mark with its number and pen values", Some(Message::History(crate::history::Hist::Open)), false), lines(vec![
                 line(Icon::serial, tr("Serial numbers…"), "First number, step and digits of {serial}", x(Extra::Small(Small::Serial)), false),
                 line(Icon::material, tr("Test grid…"), "Squares with rising power and speed, to find the best values for a material", x(Extra::Grid), false),
             ])]),
@@ -308,6 +310,10 @@ impl App {
                 self.check_box("Hatch", Flag::ShowFill),
                 self.check_box("Grid", Flag::ShowGrid),
                 self.check_box("Smart guides", Flag::Guides),
+            ]).spacing(8).into()]),
+            group("Program", vec![Column::with_children([
+                self.check_box("Sound when a mark is finished", Flag::Sound),
+                self.check_box("Arabic menus  /  القوائم بالعربية", Flag::Arabic),
             ]).spacing(8).into()]),
             group("Camera", vec![
                 big(Icon::eye, "Camera", "Camera positioning: see the real part behind the design", Some(Message::Camera(crate::camera::Cam::Open)), self.extra.camera.on),

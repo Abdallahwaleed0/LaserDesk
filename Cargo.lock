@@ -1883,21 +1883,23 @@ dependencies = [
 
 [[package]]
 name = "laserdesk"
-version = "1.0.0-alpha.13"
+version = "1.0.0-alpha.14"
 dependencies = [
  "iced",
+ "iced_runtime",
  "image",
  "laserdesk-core",
  "log",
  "nokhwa",
  "rfd",
  "serde_json",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 
 [[package]]
 name = "laserdesk-core"
-version = "1.0.0-alpha.13"
+version = "1.0.0-alpha.14"
 dependencies = [
  "base64 0.22.1",
  "chrono",

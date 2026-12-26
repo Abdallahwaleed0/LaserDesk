@@ -51,10 +51,21 @@ website, camera positioning, and it opens your old `.ezd` files.
 - **Picture to outlines:** turn a logo picture into clean vector lines.
 - Export the laser path as SVG or a preview as PNG.
 
+### Work without worries
+- **Autosave:** the open project is copied every few seconds. After a power cut or a crash LaserDesk
+  offers the work again.
+- **Recent projects** in the *File* tab.
+- **Arabic or English window:** *View > Arabic menus*.
+
 ### Marking
 - **256 pens** like EZCAD2: speed, power, frequency, pulse width (MOPA), loop count, delays, wobble.
 - **Hatch fills:** up to four fills per object, each with its own angle, spacing, pen and mode.
-- **Photos** marked as dots, with three dithering methods.
+- **Photos** marked as dots, with three dithering methods, or in **true grey**, where the power follows
+  the brightness (not tested on a real laser yet).
+- **Preview (Ctrl+P):** watch the laser lines on the screen, in their order and at their speed.
+- **Pause and continue (F7)**, time left, the object being marked lights up, and a sound at the end.
+- **Job history:** every finished mark with date, serial number and pen values. Bring good values back
+  with one click, or save the list as a table for Excel.
 - **11 material presets** as starting points (steel, aluminium, brass, plastics and more) and a
   **test grid** that marks squares with rising power and speed to find the right values.
 - **Red light preview**, footswitch start, repeat counts, pause between marks.
@@ -86,6 +97,8 @@ website, camera positioning, and it opens your old `.ezd` files.
 |---|---|
 | ![Marking on the simulator](docs/screenshots/marking.png) **Marking**, with progress and the red-light frame | ![Text tab](docs/screenshots/text.png) **Text** with serial numbers; the tab follows the selection |
 | ![Arabic text](docs/screenshots/arabic.png) **Arabic** and mixed text | ![Machine settings](docs/screenshots/machine.png) **Machine settings**: laser type, field, rotary, red light |
+| ![Preview of the job](docs/screenshots/preview.png) **Preview**: the laser lines play on the screen before you mark | ![Job history](docs/screenshots/history.png) **Job history** with serial numbers and pen values |
+| ![Arabic window](docs/screenshots/arabic_window.png) **The window in Arabic** | |
 | ![Modify tab](docs/screenshots/modify.png) **Modify**: hatch, offset, arrays, corners | ![About window](docs/screenshots/about.png) **About** |
 
 ## LaserDesk and EZCAD2
@@ -131,7 +144,7 @@ switch back. The short version:
 
 ## Build from source
 
-You need [Rust](https://rustup.rs) 1.88 or newer.
+You need [Rust](https://rustup.rs) 1.89 or newer.
 
 ```
 git clone https://github.com/Abdallahwaleed0/LaserDesk.git
@@ -152,8 +165,8 @@ cargo test --workspace                  # all tests, against the simulated board
 | `app/` | The window, built with [iced](https://iced.rs) |
 | `website_addon/` | The Flask add-on for your website, and a demo site |
 | `examples/` | Sample projects and import files |
-| `installer/` | Inno Setup script (not tried yet) and the safe-graphics starter |
-| `vendor/iced_graphics/` | iced 0.14 with one fix for the caret in right-to-left text |
+| `installer/` | Inno Setup script and the safe-graphics starter |
+| `vendor/iced_graphics/` | iced 0.14 with two fixes for right-to-left text |
 | `docs/` | User guide, driver guide, screenshots |
 
 The reference files in `core/tests/golden` were written by the earlier Python version of LaserDesk; the
@@ -163,11 +176,12 @@ tests check that the Rust engine sends the same commands to the board.
 
 - Reports from many different machines. It works on the developer's laser; please report how it does on yours.
 - Input / output and wait steps inside a job (for automatic feeding).
-- True grayscale photos, where laser power follows brightness. Photos are marked as dots today.
-- Arabic menus. Arabic text on the field works.
-- A tested installer and signed program. Windows shows "Windows protected your PC" for an unsigned
+- A right-to-left layout. The menus can be Arabic, but the parts of the window stay where they are.
+- True grey photos on the rotary.
+- A signed program. Windows shows "Windows protected your PC" for an unsigned
   program: *More info*, then *Run anyway*.
-- The rotary and the camera were tested with the simulator and test pictures only.
+- Windows 7 and 8. LaserDesk needs Windows 10 or 11.
+- Pause, true grey, the rotary and the camera were tested with the simulator and test pictures only.
 
 ## Developer and contact
 

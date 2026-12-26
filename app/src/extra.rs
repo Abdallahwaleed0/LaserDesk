@@ -140,6 +140,8 @@ pub struct Extras {
     pub simple: bool,
     /// Which sections of the pens panel are open: material preset, pen, timing, wobble.
     pub open: [bool; 4],
+    /// Play a sound when a mark is finished.
+    pub sound: bool,
 }
 
 /// Where the look of the pens panel is remembered.
@@ -189,7 +191,9 @@ impl Default for Extras {
         let saved: Option<serde_json::Value> = std::fs::read(look_file()).ok().and_then(|b| serde_json::from_slice(&b).ok());
         let flag = |name: &str, usual: bool| saved.as_ref().and_then(|v| v.get(name)).and_then(serde_json::Value::as_bool).unwrap_or(usual);
         let look = (flag("simple", true), [flag("preset", true), flag("pen", true), flag("timing", false), flag("wobble", false)]);
+        crate::tr::set_arabic(flag("arabic", false));
         Self {
+            sound: flag("sound", true),
             presets: presets::all(),
             preset: 0,
             preset_name: String::new(),
@@ -294,7 +298,12 @@ pub fn commands() -> Vec<(&'static str, &'static str, Message)> {
         ("Connect or disconnect the laser", "", d(Do::Connect)),
         ("Red light", "F1", d(Do::Light)),
         ("Mark", "F2", d(Do::Mark)),
+        ("Pause the mark, or go on", "F7", d(Do::Pause)),
         ("Stop", "F4", d(Do::Stop)),
+        ("Preview of the job", "Ctrl+P", Message::Preview(crate::preview::Prev::Open)),
+        ("Job history", "", Message::History(crate::history::Hist::Open)),
+        ("Sound at the end on or off", "", Message::Flag(Flag::Sound, false)),
+        ("Language: English or Arabic  /  اللغة: العربية أو الإنكليزية", "", Message::Flag(Flag::Arabic, false)),
         ("Machine settings", "F3", d(Do::Machine)),
         ("Material test grid", "", x(Extra::Grid)),
         ("Calibrate the field, step by step", "", m(More::Calibrate)),
@@ -740,6 +749,8 @@ impl App {
             Flag::ShowGrid => self.extra.show_grid,
             Flag::ShowFill => self.extra.show_fill,
             Flag::Guides => self.extra.guides,
+            Flag::Sound => self.extra.sound,
+            Flag::Arabic => crate::tr::is_arabic(),
             Flag::Hidden => !self.shown()?.visible,
             Flag::SetOn => {
                 let e = self.shown()?;
@@ -758,6 +769,14 @@ impl App {
                 self.caches.grid.clear();
             }
             Flag::ShowFill => self.extra.show_fill = on,
+            Flag::Sound => {
+                self.extra.sound = on;
+                self.save_look();
+            }
+            Flag::Arabic => {
+                crate::tr::set_arabic(on);
+                self.save_look();
+            }
             Flag::Guides => {
                 self.extra.guides = on;
                 self.extra.guide_lines.clear();
@@ -791,6 +810,7 @@ impl App {
             Txt::PresetMaterial => self.extra.preset_material = s,
             Txt::Search => self.extra.search = s,
             Txt::Command => self.extra.command = s,
+            Txt::History => self.history.find = s,
             _ => return false,
         }
         true
@@ -1046,7 +1066,7 @@ impl App {
     /// Remember how the pens panel looks.
     fn save_look(&mut self) {
         let x = &self.extra;
-        let v = serde_json::json!({ "simple": x.simple, "preset": x.open[0], "pen": x.open[1], "timing": x.open[2], "wobble": x.open[3] });
+        let v = serde_json::json!({ "simple": x.simple, "preset": x.open[0], "pen": x.open[1], "timing": x.open[2], "wobble": x.open[3], "sound": x.sound, "arabic": crate::tr::is_arabic() });
         let file = look_file();
         let r = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, v.to_string()));
         if let Err(e) = r {
@@ -1172,7 +1192,7 @@ impl App {
 
     /// The frame the red light draws now, for the field.
     pub fn light_frame(&self) -> Option<Bounds> {
-        if !matches!(self.state, State::Light | State::Marking | State::Waiting) {
+        if !matches!(self.state, State::Light | State::Marking | State::Paused | State::Waiting) {
             return None;
         }
         let only = self.selected_only && !self.editor.selected.is_empty();

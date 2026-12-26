@@ -153,13 +153,22 @@ impl App {
         };
         let color = if bad { RED } else if e.mark_enabled { INK } else { MUTED };
         let id = e.id.clone();
+        let chosen = self.editor.is_selected(e);
         let inside = row![
             icon(kind_icon(&e.kind), 16.0),
             self.dot(e.pen),
-            text(name).size(13).color(color).wrapping(text::Wrapping::None).width(Length::Fill),
+            container(text(name).size(13).color(color).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true),
             checkbox(e.mark_enabled).size(15).style(check).on_toggle(move |on| Message::Marked(id.clone(), on)),
         ].spacing(8).align_y(Alignment::Center);
-        button(inside).padding([5, 8]).width(Length::Fill).style(flat(self.editor.is_selected(e))).on_press(Message::Select(e.id.clone())).into()
+        let now = e.id == self.marking_now;
+        let look = move |theme: &iced::Theme, status| {
+            let mut s = flat(chosen)(theme, status);
+            if now {
+                s.border = iced::Border { width: 1.5, ..edge(AMBER, 7.0) };
+            }
+            s
+        };
+        button(inside).padding([5, 8]).width(Length::Fill).style(look).on_press(Message::Select(e.id.clone())).into()
     }
 
     fn board(&self) -> El<'_> {
@@ -179,6 +188,7 @@ impl App {
             pointer: self.pointer,
             guides: &self.extra.guide_lines,
             light: self.light_frame(),
+            marking: self.editor.doc.entities.iter().zip(&self.editor.drawn).find(|(e, _)| e.id == self.marking_now).and_then(|(_, d)| d.bounds),
             show_grid: self.extra.show_grid,
             show_fill: self.extra.show_fill,
             camera: self.extra.camera.on_field.as_ref(),
@@ -292,12 +302,15 @@ impl App {
                 rows
             }
             Kind::Image(i) => {
-                let ways = [("floyd", "Fine dots"), ("jarvis", "Soft dots"), ("ordered", "Pattern"), ("threshold", "Black and white")].map(|(d, n)| Item(tr(n).into(), Pick::Dither(d.into())));
+                let ways = [("floyd", "Fine dots"), ("jarvis", "Soft dots"), ("ordered", "Pattern"), ("threshold", "Black and white"), ("grey", "True grey (power)")].map(|(d, n)| Item(tr(n).into(), Pick::Dither(d.into())));
                 let swap = button(text(tr("Use another picture file")).size(12)).padding([4, 9]).style(outlined).on_press(Message::Extra(crate::extra::Extra::ReplacePicture));
                 let trace = button(text(tr("To outlines")).size(12)).padding([4, 9]).style(outlined).on_press(Message::Extra(crate::extra::Extra::Small(crate::extra::Small::Trace)));
                 let mut rows = vec![row![space::horizontal(), trace, swap].spacing(6).into(), self.num("Resolution", Num::Dpi, "DPI"), self.list("Shading", ways.into(), &Pick::Dither(i.dither.clone()))];
                 if i.dither == "threshold" {
                     rows.push(self.num("Black below", Num::Threshold, "0 to 255"));
+                }
+                if i.is_grey() {
+                    rows.push(hint(self.num("Power for light grey", Num::GreyLeast, "%"), "Black gets the power of the pen, the lightest grey gets this. Set it just high enough to leave a mark"));
                 }
                 rows.extend([
                     self.num("Brightness", Num::Brightness, ""),
@@ -363,7 +376,9 @@ impl App {
             State::Idle => ("Ready", GREEN),
             State::Light => ("Red light on", RED),
             State::Waiting => ("Waiting for the footswitch", AMBER),
+            State::Marking if self.laser.is_pausing() => ("Pausing after these lines", AMBER),
             State::Marking => ("Marking", RED),
+            State::Paused => ("Paused, laser off", AMBER),
             State::Turning => ("Rotary turns", RED),
         };
         let connected = self.state.is_connected();
@@ -380,11 +395,19 @@ impl App {
             let inside = column![icon(i, 30.0), text(tr(name)).size(14).font(BOLD), text(key).size(11)].align_x(Alignment::Center).spacing(3);
             button(center(inside)).width(108).height(98).style(tile(color, active)).on_press_maybe(on.then_some(Message::Do(d)))
         };
-        let mark = column![icon(Icon::mark, 30.0), text(tr("Mark")).size(14).font(BOLD), text("F2").size(11)].align_x(Alignment::Center).spacing(3);
         let ready = matches!(self.state, State::Idle | State::Light);
+        // while the laser marks, the same button lets it rest and go on
+        let (sign, name, key, go) = match self.state {
+            State::Marking if self.laser.is_pausing() => (Icon::mark, "Do not pause", "F7", Some(Do::Pause)),
+            State::Marking => (Icon::pause, "Pause", "F7", Some(Do::Pause)),
+            State::Paused => (Icon::mark, "Continue", "F7", Some(Do::Pause)),
+            _ => (Icon::mark, "Mark", "F2", ready.then_some(Do::Mark)),
+        };
+        let mark = column![icon(sign, 30.0), text(tr(name)).size(14).font(BOLD).center(), text(key).size(11)].align_x(Alignment::Center).spacing(3);
+        let mark_color = if key == "F7" { AMBER } else { BLUE };
         let tiles = row![
             big(Icon::red, "Red light", "F1", RED, Do::Light, ready, self.state == State::Light),
-            button(center(mark)).width(108).height(98).style(filled(BLUE)).on_press_maybe(ready.then_some(Message::Do(Do::Mark))),
+            button(center(mark)).width(108).height(98).style(filled(mark_color)).on_press_maybe(go.map(Message::Do)),
             big(Icon::stop, "Stop", "F4", RED, Do::Stop, true, self.state.is_busy()),
         ].spacing(8);
 
@@ -398,8 +421,19 @@ impl App {
         for (i, (bad, line)) in self.log.iter().take(30).enumerate() {
             log = log.push(text(line).size(12).color(if *bad { RED } else if i == 0 { INK } else { MUTED }));
         }
+        let far = if matches!(self.state, State::Marking | State::Paused) {
+            let left = format!("{} {}", tr("time left"), crate::preview::clock(self.left));
+            match self.batch {
+                (done, 0) => format!("{} {}   ·   {left}", tr("mark"), done + 1),
+                (done, all) if all > 1 => format!("{} {} {} {all}   ·   {left}", tr("mark"), (done + 1).min(all), tr("of")),
+                _ => left,
+            }
+        } else {
+            self.estimate.clone()
+        };
+        let far_color = if self.state == State::Marking { INK } else { MUTED };
         let work = column![
-            row![label("Finished marks"), self.number_box(Num::Count), space::horizontal(), text(&self.estimate).size(12).color(MUTED)].spacing(8).align_y(Alignment::Center),
+            row![label("Finished marks"), self.number_box(Num::Count), space::horizontal(), text(far).size(12).color(far_color)].spacing(8).align_y(Alignment::Center),
             progress_bar(0.0..=1.0, self.progress).girth(7),
             scrollable(container(log).width(Length::Fill)).height(Length::Fill),
         ].spacing(7);
@@ -434,6 +468,9 @@ impl App {
             Modal::Small(s) => self.small_box(*s),
             Modal::Camera => self.camera_box(),
             Modal::Parts => self.parts_box(),
+            Modal::Unsaved => self.unsaved_box(),
+            Modal::Preview => self.preview_box(),
+            Modal::History => self.history_box(),
             Modal::Sure(what) => self.sure_box(what),
             Modal::Note(s) => simple("LaserDesk", INK, s, row![press("OK", Do::Close, true)]),
             Modal::Save(_) => simple("Save the changes?", INK, tr("The project has changes that are not saved yet. The number of finished marks is saved with it, so serial numbers do not repeat."),
