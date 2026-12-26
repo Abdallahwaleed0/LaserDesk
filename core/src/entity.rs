@@ -20,6 +20,31 @@ pub enum Lines {
     Polys(Vec<Poly>),
     /// Pictures can hold millions of short lines, so they are kept without one allocation each.
     Raster(Vec<[Pt; 2]>),
+    /// Pictures in true grey: the power changes along the line.
+    Grey(Grey),
+}
+
+/// The rows of a picture whose power follows the brightness.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Grey {
+    pub rows: Vec<GreyRow>,
+    /// Percent of the lightest grey that is marked; the darkest gets the power of the pen.
+    pub min_power: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GreyRow {
+    pub points: Poly,
+    /// How dark each piece between two points is, 1 to 255. One less than the points.
+    pub levels: Vec<u8>,
+}
+
+impl Grey {
+    /// Laser power for a level, in percent. Never more than the pen allows.
+    pub fn power(&self, level: u8, most: f64) -> f64 {
+        let least = self.min_power.clamp(0.0, most.max(0.0));
+        least + (most - least) * f64::from(level) / 255.0
+    }
 }
 
 impl Lines {
@@ -27,6 +52,7 @@ impl Lines {
         match self {
             Self::Polys(p) => p.len(),
             Self::Raster(r) => r.len(),
+            Self::Grey(g) => g.rows.len(),
         }
     }
 
@@ -38,6 +64,7 @@ impl Lines {
         match self {
             Self::Polys(p) => Box::new(p.iter().map(Vec::as_slice)),
             Self::Raster(r) => Box::new(r.iter().map(<[Pt; 2]>::as_slice)),
+            Self::Grey(g) => Box::new(g.rows.iter().map(|r| r.points.as_slice())),
         }
     }
 
@@ -45,6 +72,7 @@ impl Lines {
         match self {
             Self::Polys(p) => p.iter_mut().flatten().for_each(|q| *q = m.apply(*q)),
             Self::Raster(r) => r.iter_mut().flatten().for_each(|q| *q = m.apply(*q)),
+            Self::Grey(g) => g.rows.iter_mut().flat_map(|r| &mut r.points).for_each(|q| *q = m.apply(*q)),
         }
     }
 }
@@ -276,7 +304,7 @@ impl Entity {
     pub fn toolpaths(&self, ctx: &Context, pass: u32) -> Result<Vec<Toolpath>> {
         match &self.kind {
             Kind::Image(i) => {
-                let mut lines = Lines::Raster(i.raster_lines()?);
+                let mut lines = if i.is_grey() { Lines::Grey(i.grey_rows()?) } else { Lines::Raster(i.raster_lines()?) };
                 lines.transform(&self.transform);
                 return Ok(vec![(self.pen, lines)]);
             }

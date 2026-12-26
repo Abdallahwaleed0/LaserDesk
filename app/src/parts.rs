@@ -272,6 +272,9 @@ impl App {
         if self.state.is_busy() && !light {
             side.push(small(format!("{} {:.0} %. {}", tr("Marking:"), self.progress * 100.0, tr("F4 stops at once.")), BLUE));
         }
+        if matches!(self.state, State::Marking | State::Paused) {
+            side.push(plain(if self.state == State::Paused { "Continue (F7)" } else { "Pause (F7)" }, Some(Message::Do(Do::Pause))).into());
+        }
         let go = |i: Option<usize>| i.filter(|_| free).map(|i| Message::Part(Part::Go(i)));
         let steps = row![
             plain("Earlier part", go(parts.at.checked_sub(1))),

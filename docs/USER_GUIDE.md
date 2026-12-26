@@ -1,7 +1,8 @@
 # LaserDesk user guide
 
 ## Start it
-1. Unzip the folder and double-click `LaserDesk.exe`. Nothing has to be installed, and Python is not needed.
+1. Run `LaserDesk-Setup-….exe`, or unzip the folder and double-click `LaserDesk.exe`, which needs no
+   installation. LaserDesk needs Windows 10 or 11.
    Windows may show "Windows protected your PC", because the program has no paid signature:
    press *More info*, then *Run anyway*.
 2. Without a laser: *Laser*, *Device*, tick *Simulator*, *Save*, then *Connect*.
@@ -33,6 +34,49 @@ during a long mark.
   back. LaserDesk remembers how you left the panel.
 - **Status bar:** pointer position, field size of the lens (click to change), laser, website, *Snap* (F9),
   line angle (*Free*, 90°, 45°, 30°, 15°; F8) and the marking time.
+
+- **Arabic window:** *View*, tick *Arabic menus*. The parts of the window stay where they are.
+
+## Autosave and recent projects
+While you work, LaserDesk writes a safety copy of the open project every few seconds. Your own file changes only
+when you save. If LaserDesk or the PC stops before you saved, the next start shows the work that was not saved:
+*Open* brings it back, *Delete* throws it away, *Later* asks again at the next start.
+
+*File, Recent projects* lists the nine projects you opened or saved last.
+
+## Preview, pause and progress
+- **Preview** (Ctrl+P, or *Laser, Preview*) plays the job on the screen in the order and at the speed of the laser.
+  Drag the bar to any moment, or play it up to 500 times faster. The times are an estimate. With the rotary the
+  design is shown flat.
+- **Pause** (F7) while marking: the laser finishes the lines it has already received, switches off and waits. **Continue** (F7)
+  goes on with the next line. **Stop (F4) ends the job at once**, also during a pause. Do not move the part during
+  a pause.
+- While marking, the object that is being marked has an amber frame on the field and in the list, and the time
+  left stands above the progress bar.
+- A short sound plays after the last mark. Switch it off in *View, Sound when a mark is finished*.
+
+Pause was tested with the simulated board, not on a real laser yet. Try it on scrap first.
+
+## Job history
+*Laser, History* lists every finished mark: date, project, serial numbers and the values of all pens. Search for a
+serial number, a project or a date.
+- **Use these pen values** puts the pens of that mark into the open project. Ctrl+Z takes it back.
+- **Open the project** opens its file. **Table for Excel** saves the list that is shown as a `.csv` file.
+
+Marks made with the simulator are listed too, with a note. The list is `history.jsonl` in `%APPDATA%\LaserDesk` and
+is part of the backup.
+
+## Photos in true grey
+Normally a photo is marked as dots of one power. In *Photo, Shading* choose **True grey (power)**, and the power
+follows the brightness: black gets the power of the pen, white is left out.
+- **Power for light grey** is the power of the lightest tone. Set it just high enough to leave a mark.
+- It needs a material that shows different powers as different tones; use the test grid to find out. On bare metal
+  dots often look better.
+- Resolution around 254 to 500 DPI is enough. If the speed is too high for the resolution, LaserDesk says which
+  speed works.
+- It does not work with the rotary.
+
+Tested with the simulated board, not on a real laser yet. Start with low power on scrap.
 
 ## Import: PLT and AI files
 *Import* (and dropping a file on the window) now also opens:
@@ -127,7 +171,7 @@ If LaserDesk closes or freezes on your PC, try `LaserDesk safe graphics.bat`. It
 without the graphics card. If that works, the graphics driver is the cause.
 
 ## Keys
-F1 red light, F2 mark, F4 stop, F3 machine settings. Ctrl+N/O/S/I new, open, save, import. Ctrl+Z/Y undo, redo.
+F1 red light, F2 mark, F4 stop, F7 pause and continue, Ctrl+P preview, F3 machine settings. Ctrl+N/O/S/I new, open, save, import. Ctrl+Z/Y undo, redo.
 Ctrl+C/V/D copy, paste, duplicate. Ctrl+G/U group, ungroup. Arrow keys move 0.1 mm, with Shift 1 mm.
 
 Tools: S select, L line, A arc, R rectangle, C circle, E ellipse, P polygon, T text, D measure, H move the view,
@@ -177,10 +221,8 @@ M move, O copy, Ctrl+R rotate, F parallel line. F5 whole field, F6 selection, F8
 
 
 ## Not there yet
-- Arabic menus. Arabic text on the field works; of the window only the calibration steps are in Arabic.
-- Objects do not light up one by one on the field while the job is marking. The progress bar and log do show it.
+- A right-to-left layout for the Arabic window.
 - The command line (`mark`, `preview`, `estimate`, `convert` without a window). Convert and the picture export are
   in the window instead.
 - Folding the ribbon away with a double click, and the old menu bar under ☰
   (☰ opens the search with every command).
-- An installer is not built yet. `installer/LaserDesk.iss` is a script for Inno Setup; it has not been tried.

@@ -81,6 +81,8 @@ pub enum Sure {
     Jig(String),
     /// One of the user's own material presets.
     Preset(String),
+    /// A safety copy of work that was not saved.
+    Unsaved(usize),
 }
 
 /// Values of the CAD tools.
@@ -451,6 +453,7 @@ impl App {
                     }
                     Sure::Replace(name) => self.save_template(name),
                     Sure::Preset(name) => self.delete_preset(&name),
+                    Sure::Unsaved(i) => self.delete_unsaved(i),
                     Sure::Jig(name) => {
                         let r = Jig::delete_named(&name);
                         if self.check(r).is_some() {
@@ -477,8 +480,14 @@ impl App {
         self.modal = match self.modal.take() {
             Some(Modal::Sure(Sure::Template(_) | Sure::Replace(_))) => Some(Modal::Templates),
             Some(Modal::Sure(Sure::Jig(_))) => Some(Modal::Jig),
+            Some(Modal::Unsaved) => {
+                self.session.later = true;
+                None
+            }
             _ => None,
         };
+        self.preview = Default::default();
+        self.offer_unsaved();
     }
 
     fn save_template(&mut self, name: String) {
@@ -546,7 +555,7 @@ impl App {
             self.desk.read_tags();
         }
         let o = r?;
-        o.notes.iter().for_each(|n| self.say(true, format!("\"{}\": {n}", t.title)));
+        o.notes.iter().for_each(|n| self.say(true, format!("\"{}\": {}", t.title, crate::tr::sentence(n))));
         if o.doc.entities.is_empty() {
             return Err(Error(tr("there is nothing to mark in it").into()));
         }
@@ -589,7 +598,7 @@ impl App {
         let r = store.set_status(id, status, tell);
         drop(store);
         if let Err(e) = r {
-            self.say(true, e.0);
+            self.say(true, crate::tr::sentence(&e.0));
         }
         if let Some(w) = self.desk.worker.as_ref().filter(|_| tell) {
             w.wake();

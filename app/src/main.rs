@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ar;
 mod camera;
 mod parts;
 mod canvas;
@@ -8,8 +9,14 @@ mod extra;
 mod extra_view;
 #[cfg(test)]
 mod extra_tests;
+#[cfg(test)]
+mod session_tests;
 mod fields;
+mod history;
 mod panels;
+mod preview;
+mod session;
+mod sound;
 mod theme;
 mod tools;
 mod tr;
@@ -46,6 +53,8 @@ pub enum Do {
     Center, Left, Middle, Right, Top, Level, Bottom, MirrorH, MirrorV, TurnLeft, TurnRight, Earlier, Later,
     ZoomAll, ZoomField, ZoomSelected, Machine, SaveMachine, AddFont,
     Connect, Light, Mark, Stop,
+    /// Let the mark rest, or go on.
+    Pause,
     SaveFirst, Discard, Close,
 }
 
@@ -94,6 +103,9 @@ pub enum Message {
     FontFile(Option<PathBuf>),
     Camera(camera::Cam),
     Part(parts::Part),
+    Session(session::Sess),
+    Preview(preview::Prev),
+    History(history::Hist),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +119,10 @@ pub enum Tab {
 pub enum Then {
     New,
     Open,
+    /// Open this project.
+    Path(PathBuf),
+    /// Bring back work that was not saved.
+    Recover(usize),
     Tag(String),
     /// Fill the jig with tags.
     Fill,
@@ -142,6 +158,10 @@ pub enum Modal {
     Camera,
     /// A large design, part by part.
     Parts,
+    /// Work that was not saved before LaserDesk ended.
+    Unsaved,
+    Preview,
+    History,
 }
 
 pub struct App {
@@ -160,6 +180,9 @@ pub struct App {
     pub keep_shape: bool,
     pub desk: Desk,
     pub extra: Extras,
+    pub session: session::Session,
+    pub preview: preview::Preview,
+    pub history: history::History,
     /// Where the pointer has snapped to.
     pub snapped: Option<([f64; 2], laserdesk_core::cad::Snap)>,
     pub words: text_editor::Content,
@@ -173,6 +196,11 @@ pub struct App {
     /// The settings being changed in the machine window.
     pub draft: DeviceSettings,
     pub progress: f32,
+    /// Seconds left of this mark, and the object that is marked now.
+    pub left: f64,
+    pub marking_now: String,
+    /// Finished marks since Mark was pressed, and how many were asked for (0 = without end).
+    pub batch: (u32, u32),
     pub log: VecDeque<(bool, String)>,
     pub copies: f64,
     pub pause: f64,
@@ -203,6 +231,7 @@ impl App {
             Ok(s) => (s, None),
             Err(e) => (DeviceSettings::default(), Some(e.to_string())),
         };
+        let (session, no_copy) = session::Session::new();
         let mut app = Self {
             editor: Editor::default(),
             caches: Caches::default(),
@@ -218,6 +247,9 @@ impl App {
             keep_shape: true,
             desk,
             extra: Extras::default(),
+            session,
+            preview: preview::Preview::default(),
+            history: history::History::default(),
             snapped: None,
             words: text_editor::Content::new(),
             words_of: None,
@@ -228,6 +260,9 @@ impl App {
             settings,
             settings_problem: problem.is_some(),
             progress: 0.0,
+            left: 0.0,
+            marking_now: String::new(),
+            batch: (0, 1),
             log: VecDeque::new(),
             copies: 1.0,
             pause: 0.0,
@@ -240,16 +275,23 @@ impl App {
             after_save: None,
         };
         if let Some(p) = problem {
-            app.modal = Some(Modal::Note(format!("{p}\n\n{}", tr("Check every value in Machine settings and save them before you connect the laser."))));
+            app.modal = Some(Modal::Note(format!("{}\n\n{}", tr::sentence(&p), tr("Check every value in Machine settings and save them before you connect the laser."))));
         }
-        problems.into_iter().for_each(|p| app.say(true, p));
+        problems.into_iter().chain(no_copy).for_each(|p| app.say(true, tr::sentence(&p)));
         app.extra.camera.send = Some(camera_send);
         if let Some(path) = std::env::args_os().nth(1) {
             // a drawing or picture is imported, a project is opened
             app.import(&PathBuf::from(path));
         }
+        app.offer_unsaved();
+        let (clock, ticks) = mpsc::unbounded();
+        std::thread::spawn(move || {
+            while clock.unbounded_send(Message::Session(session::Sess::Tick)).is_ok() {
+                std::thread::sleep(session::EVERY);
+            }
+        });
         let estimate = app.estimate();
-        (app, Task::batch([Task::stream(rx).map(Message::Laser), Task::stream(news), Task::stream(camera_news), estimate]))
+        (app, Task::batch([Task::stream(ticks), Task::stream(rx).map(Message::Laser), Task::stream(news), Task::stream(camera_news), estimate]))
     }
 
     pub fn title(&self) -> String {
@@ -259,7 +301,13 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
+        let frames = if self.preview.playing && self.modal == Some(Modal::Preview) {
+            window::frames().map(|at| Message::Preview(preview::Prev::Frame(at)))
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            frames,
             event::listen_with(|e, status, id| match e {
                 Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                     Some(Message::Key(key, modifiers, status == event::Status::Captured))
@@ -278,14 +326,14 @@ impl App {
     }
 
     fn check<T>(&mut self, r: laserdesk_core::Result<T>) -> Option<T> {
-        r.map_err(|e| self.modal = Some(Modal::Note(e.to_string()))).ok()
+        r.map_err(|e| self.modal = Some(Modal::Note(tr::sentence(&e.0)))).ok()
     }
 
     /// One step of the program. An internal error in it does not close LaserDesk: the details are kept
     /// in last-crash.txt and a note says so. F4 keeps working.
     pub fn update(&mut self, message: Message) -> Task<Message> {
         // moving the mouse and news of the laser are too many to note
-        let noted = !cfg!(test) && !matches!(message, Message::Mouse(_) | Message::Modifiers(_) | Message::Laser(_) | Message::Estimate(_) | Message::Camera(camera::Cam::Frame(_)));
+        let noted = !cfg!(test) && !matches!(message, Message::Mouse(_) | Message::Modifiers(_) | Message::Laser(_) | Message::Estimate(_) | Message::Camera(camera::Cam::Frame(_)) | Message::Preview(preview::Prev::Frame(_)) | Message::Session(session::Sess::Tick | session::Sess::Written(..)));
         if noted {
             watch::mark(&format!("> {message:?}"));
         }
@@ -308,7 +356,7 @@ impl App {
 
     fn step(&mut self, message: Message) -> Task<Message> {
         // moving the pointer changes nothing but the numbers in the corner
-        let still = matches!(message, Message::Laser(LaserEvent::Progress(_)) | Message::Modifiers(_) | Message::Estimate(_))
+        let still = matches!(message, Message::Laser(LaserEvent::Progress(_)) | Message::Modifiers(_) | Message::Estimate(_) | Message::Preview(_) | Message::Session(session::Sess::Tick | session::Sess::Written(..)))
             || matches!(message, Message::Mouse(Mouse::To { .. })) && self.act.matrix().is_none();
         let before = self.editor.drawn.clone();
         let task = self.handle(message);
@@ -319,6 +367,9 @@ impl App {
             task
         };
         self.follow_selection();
+        if !self.editor.changed {
+            self.session.clear(self.editor.revision);
+        }
         if still {
             return task;
         }
@@ -411,6 +462,9 @@ impl App {
             Message::Modifiers(m) => self.keys = m,
             Message::Laser(e) => self.laser_event(e),
             Message::Part(m) => return self.part(m),
+            Message::Session(m) => return self.session(m),
+            Message::Preview(m) => return self.preview(m),
+            Message::History(m) => return self.history(m),
             Message::Estimate(s) => {
                 self.estimate = s;
                 self.estimating = false;
@@ -467,12 +521,17 @@ impl App {
         }
         let doc = Document::load(path);
         if let Some(d) = self.check(doc) {
-            self.editor.open(d);
-            self.forget_tags();
-            self.typing = None;
-            self.view = View::Fit(field_bounds(self.settings.field_size));
-            self.caches.grid.clear();
+            self.show_project(d);
+            self.note_recent(path);
         }
+    }
+
+    pub fn show_project(&mut self, d: Document) {
+        self.editor.open(d);
+        self.forget_tags();
+        self.typing = None;
+        self.view = View::Fit(field_bounds(self.settings.field_size));
+        self.caches.grid.clear();
     }
 
     fn import(&mut self, path: &std::path::Path) {
@@ -501,6 +560,7 @@ impl App {
         let ok = self.check(saved).is_some();
         if ok {
             self.say(false, format!("{} {}", tr("Saved"), path.display()));
+            self.note_recent(&path);
             self.editor.doc.path = Some(path);
             self.editor.changed = false;
         }
@@ -529,6 +589,14 @@ impl App {
                 self.editor.open(Document::default());
                 self.forget_tags();
                 self.typing = None;
+                Task::none()
+            }
+            Then::Path(p) => {
+                self.open(&p);
+                Task::none()
+            }
+            Then::Recover(i) => {
+                self.recover(i);
                 Task::none()
             }
             Then::Tag(id) => {
@@ -561,7 +629,11 @@ impl App {
                 let d = rfd::AsyncFileDialog::new().add_filter(tr("LaserDesk projects and EZCAD files"), &["gfm", "ezd", "EZD"]).pick_file();
                 Task::perform(d, |f| Message::Opened(f.map(|f| f.path().into())))
             }
-            Then::Quit(id) => window::close(id),
+            Then::Quit(id) => {
+                // saved, or thrown away on purpose
+                self.session.clear(u64::MAX);
+                window::close(id)
+            }
         }
     }
 
@@ -643,7 +715,7 @@ impl App {
             Do::SaveMachine => {
                 match self.use_settings(self.draft.clone()) {
                     Ok(()) => self.modal = None,
-                    Err(e) => self.say(true, e.to_string()),
+                    Err(e) => self.say(true, tr::sentence(&e.to_string())),
                 }
                 return self.estimate();
             }
@@ -666,6 +738,18 @@ impl App {
                     self.mark();
                 }
             }
+            Do::Pause => match self.state {
+                State::Marking => {
+                    let on = !self.laser.is_pausing();
+                    self.laser.pause(on);
+                    if on {
+                        self.say(false, tr("The mark rests after the lines that the laser has already. Stop (F4) ends it at once."));
+                    }
+                }
+                // the laser fires again: not behind a file window that has the keyboard
+                State::Paused if !self.dialog => self.laser.pause(false),
+                _ => {}
+            },
             Do::SaveFirst => {
                 let Some(Modal::Save(then)) = self.modal.take() else { return Task::none() };
                 match self.editor.doc.path.clone() {
@@ -731,6 +815,7 @@ impl App {
             Key::Named(Named::F4) if !m.alt() => return self.act_on(Do::Stop),
             Key::Named(Named::F1) if self.modal.is_none() => return self.act_on(Do::Light),
             Key::Named(Named::F2) if self.modal.is_none() => return self.act_on(Do::Mark),
+            Key::Named(Named::F7) if self.modal.is_none() || self.modal == Some(Modal::Parts) || self.state == State::Marking => return self.act_on(Do::Pause),
             _ => {}
         }
         if self.modal.is_some() {
@@ -824,6 +909,7 @@ impl App {
                 ("b", _) => return self.handle(Message::Tool(Tool::Code)),
                 ("h", _) => return self.extra(Extra::FillTab),
                 ("k", _) => return self.extra(Extra::Commands),
+                ("p", _) => return self.preview(preview::Prev::Open),
                 ("u", _) => Do::Ungroup,
                 ("e", _) => Do::Center,
                 ("[", _) => Do::TurnLeft,
@@ -1195,7 +1281,7 @@ impl App {
             Txt::TemplateName => self.desk.template_name = s,
             Txt::JigName => self.desk.jig_name = s,
             Txt::Secret => self.desk.secret = s,
-            Txt::PresetName | Txt::PresetMaterial | Txt::Search | Txt::Command => drop(self.extra_text(t, s)),
+            Txt::PresetName | Txt::PresetMaterial | Txt::Search | Txt::Command | Txt::History => drop(self.extra_text(t, s)),
             t if fields::inbox_text(&mut self.desk.inbox_draft, t).is_some() => if let Some(v) = fields::inbox_text(&mut self.desk.inbox_draft, t) { *v = s },
             _ => self.editor.each(&format!("{t:?}"), |e| if let Some(v) = fields::entity_text(e, t) { v.clone_from(&s) }),
         }
@@ -1263,7 +1349,13 @@ impl App {
                 (Pick::Align(a), Kind::Text(t)) => t.align = *a,
                 (Pick::Code(c), Kind::Barcode(b)) => b.barcode_type.clone_from(c),
                 (Pick::Correct(c), Kind::Barcode(b)) => b.ecl.clone_from(c),
-                (Pick::Dither(d), Kind::Image(i)) => i.dither.clone_from(d),
+                (Pick::Dither(d), Kind::Image(i)) => {
+                    i.dither.clone_from(d);
+                    // the power changes at every dot: finer than this only makes the laser wait
+                    if i.is_grey() && i.dpi > 600.0 {
+                        i.dpi = 500.0;
+                    }
+                }
                 (Pick::Mode(m), _) => if let Some(h) = e.hatch.sets.get_mut(fields::fill()) { h.mode = *m },
                 (Pick::FillPen(n), _) => if let Some(h) = e.hatch.sets.get_mut(fields::fill()) { h.pen = *n },
                 _ => {}
@@ -1314,6 +1406,7 @@ impl App {
             part: None,
         };
         self.progress = 0.0;
+        self.batch = (0, if o.continuous { 0 } else { o.count });
         self.note_tags(o.only.as_ref());
         let r = self.laser.mark(&self.editor.doc, o);
         self.check(r);
@@ -1325,20 +1418,47 @@ impl App {
                 self.state = s;
                 if !s.is_busy() {
                     self.progress = 0.0;
+                    self.left = 0.0;
+                    self.marking_now.clear();
                 }
             }
-            LaserEvent::Progress(p) => self.progress = p,
-            LaserEvent::PartMarked => self.part_marked(),
-            LaserEvent::Message(m) => self.say(false, m),
+            LaserEvent::Progress(p) => {
+                self.progress = p.share;
+                self.left = p.left;
+                self.marking_now = p.id;
+            }
+            LaserEvent::PartMarked => {
+                self.part_marked();
+                self.ring();
+            }
+            LaserEvent::Message(m) => self.say(false, tr::sentence(&m)),
+            LaserEvent::Recorded(r) => {
+                if let Err(e) = laserdesk_core::history::add(&r) {
+                    self.say(true, tr::sentence(&e.0));
+                }
+            }
             LaserEvent::Marked(n) => {
                 self.editor.set_count(n);
                 self.tags_marked();
+                self.batch.0 += 1;
+                // with the footswitch every piece is an end; the last part of a large design has rung already
+                let last = self.batch.0 == self.batch.1 || self.footswitch;
+                if last && self.modal != Some(Modal::Parts) {
+                    self.ring();
+                }
             }
-            LaserEvent::Error(m) => self.say(true, m),
+            LaserEvent::Error(m) => self.say(true, tr::sentence(&m)),
             LaserEvent::Danger(m) => {
+                let m = tr::sentence(&m);
                 self.say(true, m.clone());
                 self.modal = Some(Modal::Danger(m));
             }
+        }
+    }
+
+    fn ring(&self) {
+        if self.extra.sound {
+            sound::play();
         }
     }
 
@@ -1356,10 +1476,10 @@ impl App {
                 Ok(j) => {
                     let st = j.stats();
                     let t = st.seconds.round() as u64;
-                    let time = if t < 60 { format!("{:.1} s", st.seconds) } else { format!("{} min {} s", t / 60, t % 60) };
-                    format!("{:.0} mm, {} {time}", st.mark_mm, tr("about"))
+                    let time = if t < 60 { format!("{:.1} {}", st.seconds, tr("s")) } else { format!("{} {} {} {}", t / 60, tr("min"), t % 60, tr("s")) };
+                    format!("{:.0} {}, {} {time}", st.mark_mm, tr("mm"), tr("about"))
                 }
-                Err(e) => e.to_string(),
+                Err(e) => tr::sentence(&e.0),
             }
         }, Message::Estimate)
     }

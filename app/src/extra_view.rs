@@ -273,7 +273,7 @@ impl App {
                 self.num("Diameter, left end", Num::RotaryDiameter, "mm"),
                 self.num("Diameter, right end", Num::RotaryDiameter2, "mm"),
                 self.num("Between them", Num::RotaryLength, "mm"),
-                label(tr("Measure the cup at two places. Put the middle between them under the centre of the field, and tilt the rotary until the top of the cup is level.")),
+                label("Measure the cup at two places. Put the middle between them under the centre of the field, and tilt the rotary until the top of the cup is level."),
             ]);
         } else {
             rows.push(self.num("Part diameter", Num::RotaryDiameter, "mm"));
@@ -296,7 +296,7 @@ impl App {
         let idle = self.state == laserdesk_core::laser::runner::State::Idle;
         let turn = |name: &'static str, degrees: f64| button(text(tr(name)).size(13)).padding([5, 10]).style(flat(false)).on_press_maybe(idle.then_some(Message::Extra(Extra::Turn(degrees))));
         rows.push(row![turn("Turn a quarter", 90.0), turn("Turn once round", 360.0), turn("Back to the start", 0.0)].spacing(6).into());
-        rows.push(label(tr("The buttons turn the part without the laser, to check the direction and the pulses of one full turn. Connect first.")));
+        rows.push(label("The buttons turn the part without the laser, to check the direction and the pulses of one full turn. Connect first."));
         rows
     }
 }

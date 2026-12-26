@@ -84,6 +84,10 @@ impl StopFlag {
         self.0.store(true, Ordering::SeqCst);
     }
 
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::SeqCst);
+    }
+
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
@@ -119,6 +123,10 @@ pub struct Board {
     s: DeviceSettings,
     pub serial: String,
     pub stop: StopFlag,
+    /// While set, marking rests at the next good place, with the laser off.
+    pub pause: StopFlag,
+    /// Tells how far the job is.
+    pub meter: Option<super::meter::Meter>,
     list: Vec<u8>,
     packets: usize,
     executing: bool,
@@ -176,6 +184,8 @@ impl Board {
             s: settings,
             serial: String::new(),
             stop: StopFlag::default(),
+            pause: StopFlag::default(),
+            meter: None,
             list: Vec::with_capacity(PACKET),
             packets: 0,
             executing: false,
@@ -285,6 +295,7 @@ impl Board {
         let mut silent_since = Instant::now();
         loop {
             self.stop.check()?;
+            self.tick();
             let status = self.status()?;
             if status & READY != 0 {
                 return Ok(());
@@ -298,10 +309,17 @@ impl Board {
         }
     }
 
+    fn tick(&mut self) {
+        if let Some(m) = self.meter.as_mut().filter(|_| self.executing) {
+            m.tick();
+        }
+    }
+
     fn wait_while(&mut self, bit: u16, limit: Option<Duration>) -> Result<(), Halt> {
         let start = Instant::now();
         while self.status()? & bit != 0 {
             self.stop.check()?;
+            self.tick();
             if limit.is_some_and(|l| start.elapsed() > l) {
                 return Err(Error("The rotary axis did not reach its position".into()).into());
             }
@@ -332,6 +350,9 @@ impl Board {
         self.list.clear();
         self.command(now::SET_END_OF_LIST, &[0])?;
         self.packets += 1;
+        if let Some(m) = &mut self.meter {
+            m.packet();
+        }
         if self.packets > 2 {
             self.execute()?;
         }
@@ -343,6 +364,9 @@ impl Board {
             self.stop.check()?;
             self.command(now::EXECUTE_LIST, &[])?;
             self.executing = true;
+            if let Some(m) = &mut self.meter {
+                m.started();
+            }
         }
         Ok(())
     }
@@ -365,6 +389,15 @@ impl Board {
         self.push(op, &[size, if us < 0 { 0x8000 } else { 0 }])
     }
 
+    /// Only the power of this pen; it may change from one line to the next.
+    pub fn use_power(&mut self, p: &Pen) -> Result<(), Halt> {
+        let v = power_word(self.s.source, p)?;
+        if changed(&mut self.sent.power, v) {
+            self.push(if self.s.source == Source::Fiber { list::CURRENT } else { list::POWER_RATIO }, &[v])?;
+        }
+        Ok(())
+    }
+
     pub fn use_pen(&mut self, p: &Pen) -> Result<(), Halt> {
         let fiber = self.s.source == Source::Fiber;
         let v = self.speed(p.speed);
@@ -381,10 +414,7 @@ impl Board {
                 self.push(list::CO2_FPK, &[fpk, fpk])?;
             }
         }
-        let v = power_word(self.s.source, p)?;
-        if changed(&mut self.sent.power, v) {
-            self.push(if fiber { list::CURRENT } else { list::POWER_RATIO }, &[v])?;
-        }
+        self.use_power(p)?;
         let v = p.pulse_width.clamp(0.0, 65535.0) as u16;
         if self.s.mopa && v > 0 && changed(&mut self.sent.pulse_width, v) {
             self.push(list::PULSE_WIDTH, &[v])?;
@@ -473,6 +503,12 @@ impl Board {
         self.set_pin(0, false);
         self.set_pin(self.s.light_pin, false);
         self.write_port()?;
+        Ok(())
+    }
+
+    /// Ask the board for a sign of life, so a pulled cable is noticed while nothing is marked.
+    pub fn check_link(&mut self) -> Result<(), Halt> {
+        self.status()?;
         Ok(())
     }
 

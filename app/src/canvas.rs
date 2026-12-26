@@ -159,6 +159,8 @@ pub struct Board<'a> {
     pub guides: &'a [(bool, f64)],
     /// The frame the red light shows.
     pub light: Option<Bounds>,
+    /// The object the laser marks now.
+    pub marking: Option<Bounds>,
     pub show_grid: bool,
     pub show_fill: bool,
     /// The picture of the camera, laid on the field.
@@ -409,6 +411,12 @@ impl Board<'_> {
             let (a, z) = (map.screen([b.x0, b.y1]), map.screen([b.x1, b.y0]));
             let red = Stroke { line_dash: canvas::LineDash { segments: &[7.0, 4.0], offset: 0 }, ..Stroke::default().with_color(RED).with_width(1.6) };
             f.stroke_rectangle(a, Size::new(z.x - a.x, z.y - a.y), red);
+        }
+        if let Some(b) = self.marking {
+            let (a, z) = (map.screen([b.x0, b.y1]), map.screen([b.x1, b.y0]));
+            let (a, area) = (Point::new(a.x - 4.0, a.y - 4.0), Size::new(z.x - a.x + 8.0, z.y - a.y + 8.0));
+            f.fill_rectangle(a, area, Color { a: 0.14, ..AMBER });
+            f.stroke_rectangle(a, area, Stroke::default().with_color(AMBER).with_width(2.5));
         }
         if let (Some((names, typed)), Some(at)) = (self.typed, self.pointer) {
             let at = map.screen(at);

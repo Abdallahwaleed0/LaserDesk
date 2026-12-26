@@ -8,26 +8,27 @@ use crate::fields::{self, Flag, Num, Txt};
 use crate::tools::More;
 use crate::{App, Do, Message, Modal};
 use iced::keyboard::{Key, Modifiers, key::Named};
-use laserdesk_core::entity::{Context, Kind};
+use laserdesk_core::entity::{Context, Entity, Kind};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 /// One at a time: the settings folder and the chosen fill are shared.
 static LOCK: Mutex<()> = Mutex::new(());
 
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("laserdesk-app-tests-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn app() -> (App, MutexGuard<'static, ()>) {
+pub fn app() -> (App, MutexGuard<'static, ()>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     laserdesk_core::laser::settings::set_config_dir(folder().join("config"));
     fields::FILL.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut app = App::new().0;
     // the test runner's own arguments are not a project to open
     app.modal = None;
+    crate::tr::set_arabic(false);
     (app, guard)
 }
 
@@ -47,7 +48,7 @@ fn click(app: &mut App, at: [f64; 2]) {
     let _ = app.update(Message::Mouse(Mouse::Up));
 }
 
-fn go(app: &mut App, m: Extra) {
+pub fn go(app: &mut App, m: Extra) {
     let _ = app.update(Message::Extra(m));
 }
 
@@ -57,13 +58,23 @@ fn bounds(app: &App, i: usize) -> [f64; 4] {
 }
 
 /// A rectangle from (0, 0) to (30, 20), selected.
-fn rectangle(app: &mut App) {
+pub fn rectangle(app: &mut App) {
     let _ = app.update(Message::Tool(Tool::Rect));
     click(app, [0.0, 0.0]);
     typed(app, "30");
     key(app, Named::Tab);
     typed(app, "20");
     key(app, Named::Enter);
+}
+
+/// An object of every kind.
+pub fn one_of_each() -> Vec<Entity> {
+    let kinds = [
+        Kind::Path(Default::default()), Kind::Rect(Default::default()), Kind::Ellipse(Default::default()), Kind::Polygon(Default::default()),
+        Kind::Spiral(Default::default()), Kind::Point(Default::default()), Kind::Text(Default::default()), Kind::Barcode(Default::default()),
+        Kind::Image(Default::default()), Kind::Group(Default::default()),
+    ];
+    kinds.into_iter().map(|k| Entity::new(k, "1", 0)).collect()
 }
 
 #[test]

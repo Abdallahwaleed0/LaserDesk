@@ -15,7 +15,7 @@ pub enum Num {
     Corner, ArcStart, ArcSweep, Sides, StarDepth, Pitch, Inner,
     TextHeight, LetterGap, LineGap, TextWidth, Slant, RingRadius, RingAngle,
     Module, BarHeight, Quiet, Shrink, LabelHeight,
-    PictureWidth, Dpi, Threshold, Brightness, Contrast, Gamma,
+    PictureWidth, Dpi, Threshold, Brightness, Contrast, Gamma, GreyLeast,
     HatchAngle, HatchGap, HatchEdge, HatchEnds, HatchTurn, HatchLoops,
     // pen
     Speed, Power, Frequency, Pulse, Passes, OnDelay, OffDelay, EndDelay, CornerDelay, JumpSpeed, JumpMin, JumpMax, JumpLimit, DotTime, WobbleSize, WobbleStep,
@@ -113,7 +113,7 @@ pub fn range(n: Num) -> (f64, f64) {
         Brightness | Contrast | Gamma => (0.05, 10.0),
         HatchLoops | Passes => (1.0, 1000.0),
         Speed | JumpSpeed | Travel | LightSpeed => (0.1, 100_000.0),
-        Power => (0.0, 100.0),
+        Power | GreyLeast => (0.0, 100.0),
         Frequency => (0.31, 5000.0),
         Pulse | EndDelay | OffDelay | CornerDelay | JumpMin | JumpMax => (0.0, 100_000.0),
         JumpLimit => (0.0, 1000.0),
@@ -195,6 +195,7 @@ pub fn entity(e: &mut Entity, n: Num) -> Option<NumRef<'_>> {
         (Kind::Image(i), Num::PictureWidth) => F(&mut i.width_mm),
         (Kind::Image(i), Num::Dpi) => F(&mut i.dpi),
         (Kind::Image(i), Num::Threshold) => F(&mut i.threshold),
+        (Kind::Image(i), Num::GreyLeast) => F(&mut i.grey_min_power),
         (Kind::Image(i), Num::Brightness) => F(&mut i.brightness),
         (Kind::Image(i), Num::Contrast) => F(&mut i.contrast),
         (Kind::Image(i), Num::Gamma) => F(&mut i.gamma),
@@ -355,6 +356,8 @@ pub enum Flag {
     InboxOn, Subfolders, OldFiles, MoveMarked, AutoOpen, KeepPlace, AutoFill, Report, CheckSite,
     // more
     SetOn, Locked, Hidden, PicRealSize, PicKeepDpi, GridLabels, ShowGrid, ShowFill, Guides,
+    // the program itself
+    Sound, Arabic,
 }
 
 pub fn entity_flag(e: &mut Entity, f: Flag) -> Option<&mut bool> {
@@ -411,7 +414,7 @@ pub enum Txt {
     SerialLock,
     LensFile,
     TemplateName, JigName,
-    PresetName, PresetMaterial, Search, Command,
+    PresetName, PresetMaterial, Search, Command, History,
     Site, LoginPage, ListPage, User, UserBox, PassBox, Links, Secret, Folder, Types, ThisPc, Frame, Templates,
 }
 

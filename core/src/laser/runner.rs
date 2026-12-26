@@ -1,15 +1,19 @@
 //! Runs jobs on a thread of its own, so the window never freezes and Stop always gets through.
 
 use super::board::{Board, Halt, StopFlag, check_pen};
-use super::compiler::{Item, Job, Mapping};
+use super::compiler::{Block, Item, Job, Mapping};
+use super::meter::{Meter, Progress};
 use super::settings::DeviceSettings;
 use super::transport::{Simulator, Transport, Usb};
 use crate::document::Document;
 use crate::entity::Lines;
-use crate::geometry::Bounds;
+use crate::geometry::{Bounds, Pt};
+use crate::history::Record;
+use crate::pens::Pen;
 use crate::{Error, Result, err};
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -22,13 +26,15 @@ pub enum State {
     Light,
     Waiting,
     Marking,
+    /// Marking rests: the laser is off and the job goes on when the operator wants.
+    Paused,
     /// The rotary turns for a test; the laser is off.
     Turning,
 }
 
 impl State {
     pub fn is_busy(self) -> bool {
-        matches!(self, Self::Light | Self::Waiting | Self::Marking | Self::Turning)
+        matches!(self, Self::Light | Self::Waiting | Self::Marking | Self::Paused | Self::Turning)
     }
 
     pub fn is_connected(self) -> bool {
@@ -39,13 +45,14 @@ impl State {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     State(State),
-    /// 0.0 to 1.0
-    Progress(f32),
+    Progress(Progress),
     /// One part of a large design is marked.
     PartMarked,
     Message(String),
     /// One mark is complete; the new count of this project.
     Marked(i64),
+    /// What was marked and how, for the history. Comes just before `Marked`.
+    Recorded(Box<Record>),
     Error(String),
     /// The stop command did not reach the board: the laser may still be firing.
     Danger(String),
@@ -82,7 +89,8 @@ enum Command {
     Connect(Box<DeviceSettings>, Option<Box<dyn Transport>>),
     Disconnect,
     Light(Box<Document>, Option<BTreeSet<String>>, Option<Bounds>, StopFlag),
-    Mark(Box<Document>, MarkOptions, StopFlag),
+    /// The two flags are stop and pause.
+    Mark(Box<Document>, MarkOptions, StopFlag, StopFlag),
     Turn(u16, bool, StopFlag),
 }
 
@@ -90,17 +98,18 @@ enum Command {
 pub struct Laser {
     commands: Option<Sender<Command>>,
     current: StopFlag,
+    pause: StopFlag,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Laser {
     /// `on_event` is called from the laser thread.
-    pub fn start(on_event: impl Fn(Event) + Send + 'static) -> Self {
+    pub fn start(on_event: impl Fn(Event) + Send + Sync + 'static) -> Self {
         let (tx, rx) = channel();
         let worker = Worker {
             board: None,
             settings: DeviceSettings::default(),
-            tell: Box::new(on_event),
+            tell: Arc::new(on_event),
         };
         let thread = std::thread::Builder::new()
             .name("laser".into())
@@ -109,6 +118,7 @@ impl Laser {
         Self {
             commands: Some(tx),
             current: StopFlag::default(),
+            pause: StopFlag::default(),
             thread,
         }
     }
@@ -137,6 +147,17 @@ impl Laser {
         self.current.stop();
     }
 
+    /// Let the mark rest, or go on. It rests after the lines that the board has already; Stop is
+    /// what ends it at once.
+    pub fn pause(&self, on: bool) {
+        self.pause.set(on);
+    }
+
+    /// A pause was asked for.
+    pub fn is_pausing(&self) -> bool {
+        self.pause.is_set()
+    }
+
     fn next_flag(&mut self) -> StopFlag {
         self.current.stop();
         self.current = StopFlag::default();
@@ -157,7 +178,8 @@ impl Laser {
     /// Mark. Changes made to the project afterwards do not touch the running job.
     pub fn mark(&mut self, doc: &Document, options: MarkOptions) -> Result<()> {
         let flag = self.next_flag();
-        self.send(Command::Mark(Box::new(doc.clone()), options, flag))
+        self.pause = StopFlag::default();
+        self.send(Command::Mark(Box::new(doc.clone()), options, flag, self.pause.clone()))
     }
 }
 
@@ -186,7 +208,7 @@ impl Drop for Laser {
 struct Worker {
     board: Option<Board>,
     settings: DeviceSettings,
-    tell: Box<dyn Fn(Event) + Send>,
+    tell: Arc<dyn Fn(Event) + Send + Sync>,
 }
 
 impl Worker {
@@ -198,8 +220,11 @@ impl Worker {
                 Command::Light(doc, only, part, stop) => {
                     self.job(&stop, |w, board| w.light(board, &doc, only.as_ref(), part.as_ref()));
                 }
-                Command::Mark(doc, options, stop) => {
-                    self.job(&stop, |w, board| w.mark(board, *doc, &options));
+                Command::Mark(doc, options, stop, pause) => {
+                    self.job(&stop, |w, board| {
+                        board.pause = pause;
+                        w.mark(board, *doc, &options)
+                    });
                 }
                 Command::Turn(pulses, invert, stop) => {
                     self.job(&stop, |w, board| {
@@ -263,6 +288,8 @@ impl Worker {
         board.stop = stop.clone();
         let end = catch_unwind(AssertUnwindSafe(|| run(self, &mut board)))
             .unwrap_or_else(|_| Err(Error("LaserDesk had an internal error, so the job was stopped".into()).into()));
+        board.pause = StopFlag::default();
+        board.meter = None;
         let keep = match end {
             Ok(()) => true,
             Err(halt) => self.shut_down(&mut board, &halt),
@@ -355,13 +382,17 @@ impl Worker {
                 st.seconds
             ));
             let start = Instant::now();
-            execute(board, &job, &self.settings, &mut |f| (self.tell)(Event::Progress(f)))?;
+            let tell = self.tell.clone();
+            board.meter = Some(Meter::new(&job, Arc::new(move |p| tell(Event::Progress(p)))));
+            execute(board, &job, &self.settings, &mut |rests| self.state(if rests { State::Paused } else { State::Marking }))?;
+            let record = Record::new(&doc, o.only.as_ref(), start.elapsed().as_secs_f64(), self.settings.simulate);
             done += 1;
             doc.mark_count += 1;
             if o.part.is_some() {
                 (self.tell)(Event::PartMarked);
             }
             if !o.test {
+                (self.tell)(Event::Recorded(Box::new(record)));
                 (self.tell)(Event::Marked(doc.mark_count));
             }
             self.say(format!("Mark {} finished in {:.1} s", doc.mark_count, start.elapsed().as_secs_f64()));
@@ -372,6 +403,10 @@ impl Worker {
             while pause.elapsed() < o.pause {
                 board.stop.check()?;
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            if board.pause.is_set() {
+                self.state(State::Paused);
+                rest(board)?;
             }
             board.stop.check()?;
         }
@@ -392,17 +427,67 @@ impl Worker {
     }
 }
 
+/// Wait until the pause is over. The laser is off already.
+fn rest(board: &mut Board) -> Result<(), Halt> {
+    let mut asked = Instant::now();
+    while board.pause.is_set() {
+        board.stop.check()?;
+        if asked.elapsed() > Duration::from_secs(1) {
+            board.check_link()?;
+            asked = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    board.stop.check()
+}
+
+/// Rest here if a pause was asked for: let the board finish what it has, switch the laser off, wait,
+/// and set everything up again. Only used where the next command is a jump. True = it did rest.
+fn rest_here(board: &mut Board, pen: &Pen, s: &DeviceSettings, rests: &mut dyn FnMut(bool)) -> Result<bool, Halt> {
+    if !board.pause.is_set() {
+        return Ok(false);
+    }
+    board.finish(false)?;
+    rests(true);
+    rest(board)?;
+    rests(false);
+    board.begin(s.travel_speed, false)?;
+    board.use_pen(pen)?;
+    Ok(true)
+}
+
+/// A long line can be interrupted after this many points; shorter ones are finished before a pause.
+const LONG_LINE: usize = 512;
+
+/// The power changes at every dot of a grey picture. When the dots come faster than USB can bring
+/// them, the laser would stand still with the beam on, so such a job is refused.
+fn check_grey(b: &Block) -> Result<()> {
+    let Lines::Grey(g) = &b.lines else { return Ok(()) };
+    const DOTS: usize = 128; // dots in one packet
+    const LEAST: f64 = 0.008; // seconds a packet has to last
+    let quickest = g.rows.iter().flat_map(|r| r.points.windows(DOTS + 1).step_by(DOTS)).map(crate::geometry::length).fold(f64::INFINITY, f64::min);
+    let most = quickest / LEAST;
+    if b.pen.speed > most {
+        return err(format!(
+            "\"{}\": {:.0} mm/s is too fast for a picture in true grey with this resolution. Use at most {:.0} mm/s, or a lower DPI",
+            b.name, b.pen.speed, most.floor()
+        ));
+    }
+    Ok(())
+}
+
 /// Send a job and wait for its end. Everything is checked before the first line is marked.
-pub fn execute(board: &mut Board, job: &Job, s: &DeviceSettings, progress: &mut dyn FnMut(f32)) -> Result<(), Halt> {
+/// `rests` hears when a pause begins (true) and ends (false).
+pub fn execute(board: &mut Board, job: &Job, s: &DeviceSettings, rests: &mut dyn FnMut(bool)) -> Result<(), Halt> {
     let map = Mapping::new(s, false);
     for b in job.blocks() {
         check_pen(s, &b.pen)?;
+        check_grey(b)?;
         if b.lines.iter().flatten().any(|&p| map.get(p).is_none()) {
             return Err(Error(format!("\"{}\" is outside the {:.0} mm field", b.name, s.field_size)).into());
         }
     }
-    let total = job.blocks().map(|b| b.lines.len()).sum::<usize>().max(1);
-    let mut done = 0;
+    let mut place = [0.0, 0.0];
     let mut started = false;
     for item in &job.items {
         let b = match item {
@@ -418,11 +503,19 @@ pub fn execute(board: &mut Board, job: &Job, s: &DeviceSettings, progress: &mut 
         if !std::mem::replace(&mut started, true) {
             board.begin(s.travel_speed, false)?;
         }
-        let p = &b.pen;
+        // the dots of a grey row lie on one line: they are no corners to wait at
+        let pen = if matches!(b.lines, Lines::Grey(_)) { Pen { polygon_delay: 0.0, ..b.pen.clone() } } else { b.pen.clone() };
+        let p = &pen;
         board.use_pen(p)?;
         let long = p.jump_distance_limit * s.galvo_per_mm();
-        for l in b.lines.iter().filter(|l| !l.is_empty()) {
+        for (i, l) in b.lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
             board.stop.check()?;
+            rest_here(board, p, s, rests)?;
+            let marking = |a: Pt, q: Pt| crate::geometry::dist(a, q) / p.speed.max(0.1);
+            if let Some(m) = &mut board.meter {
+                m.give(b.seconds(place, l) - crate::geometry::length(l) / p.speed.max(0.1));
+            }
+            place = l[0];
             let start = map.clamped(l[0]);
             let far = crate::geometry::dist(start.map(f64::from), board.at.map(f64::from)) > long;
             board.jump(start, if far { p.jump_delay_max } else { p.jump_delay_min })?;
@@ -430,9 +523,30 @@ pub fn execute(board: &mut Board, job: &Job, s: &DeviceSettings, progress: &mut 
             if l.len() == 1 {
                 board.mark(beside)?;
                 board.dwell(p.point_time * 1000.0)?;
+            } else if let Lines::Grey(g) = &b.lines {
+                let mut last = start;
+                for (&q, &level) in l[1..].iter().zip(&g.rows[i].levels) {
+                    if let Some(m) = &mut board.meter {
+                        m.give(marking(place, q));
+                    }
+                    place = q;
+                    let q = map.clamped(q);
+                    if q != last {
+                        board.use_power(&Pen { power: g.power(level, p.power), ..p.clone() })?;
+                        board.mark(q)?;
+                        last = q;
+                    }
+                }
             } else {
                 let mut last = start;
-                for &q in &l[1..] {
+                for (n, &q) in l[1..].iter().enumerate() {
+                    if n > 0 && n % LONG_LINE == 0 && rest_here(board, p, s, rests)? {
+                        board.jump(last, p.jump_delay_max)?; // go on where it stopped
+                    }
+                    if let Some(m) = &mut board.meter {
+                        m.give(marking(place, q));
+                    }
+                    place = q;
                     let q = map.clamped(q);
                     if q != last {
                         board.mark(q)?;
@@ -444,15 +558,13 @@ pub fn execute(board: &mut Board, job: &Job, s: &DeviceSettings, progress: &mut 
                 }
             }
             board.dwell(p.end_delay)?;
-            done += 1;
-            if done % 256 == 0 {
-                progress(done as f32 / total as f32);
-            }
         }
     }
     if started {
         board.finish(false)?;
     }
-    progress(1.0);
+    if let Some(m) = &mut board.meter {
+        m.all_done();
+    }
     Ok(())
 }

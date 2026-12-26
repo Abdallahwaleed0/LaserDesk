@@ -237,7 +237,9 @@ pub fn align(
 
             needs_relayout = true;
         } else if let Some(line) = buffer.lines.first_mut() {
-            needs_relayout = line.set_align(None);
+            // LaserDesk: right-to-left text was laid out from the right edge of the space there was, and
+            // that can be endless. It has to be laid out again, also when the alignment stays.
+            needs_relayout |= line.set_align(None);
         }
     }
 

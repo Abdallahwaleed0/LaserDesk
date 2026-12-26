@@ -2,7 +2,7 @@
 
 use super::settings::DeviceSettings;
 use crate::document::Document;
-use crate::entity::{Kind, Lines};
+use crate::entity::{Grey, GreyRow, Kind, Lines};
 use crate::geometry::{self as g, Bounds, Matrix, Poly, Pt};
 use crate::pens::Pen;
 use crate::{Error, Result, err};
@@ -14,6 +14,8 @@ pub struct Block {
     pub pen: Pen,
     pub lines: Lines,
     pub name: String,
+    /// The object of the project it belongs to.
+    pub id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +35,20 @@ pub struct Job {
 pub struct Stats {
     pub mark_mm: f64,
     pub seconds: f64,
+}
+
+impl Block {
+    /// About how long the board needs for this line of the block, coming from `from`.
+    pub fn seconds(&self, from: Pt, l: &[Pt]) -> f64 {
+        let p = &self.pen;
+        let jump = g::dist(from, l[0]);
+        let settle = if jump > p.jump_distance_limit { p.jump_delay_max } else { p.jump_delay_min };
+        // a row of a grey picture is straight, its points are no corners
+        let corners = if matches!(self.lines, Lines::Grey(_)) { 0.0 } else { l.len().saturating_sub(2) as f64 };
+        let delays = (settle + p.laser_on_delay + p.laser_off_delay + p.end_delay + corners * p.polygon_delay) * 1e-6;
+        let dot = if l.len() == 1 { p.point_time * 1e-3 } else { 0.0 };
+        jump / p.jump_speed.max(1.0) + g::length(l) / p.speed.max(0.1) + delays + dot
+    }
 }
 
 impl Job {
@@ -63,6 +79,7 @@ impl Job {
                         pen,
                         lines,
                         name: e.name.clone(),
+                        id: e.id.clone(),
                     }));
                 }
             }
@@ -89,18 +106,9 @@ impl Job {
         let mut out = Stats::default();
         let mut pos = [0.0, 0.0];
         for b in self.blocks() {
-            let p = &b.pen;
             for l in b.lines.iter().filter(|l| !l.is_empty()) {
-                let jump = g::dist(pos, l[0]);
-                let mark = g::length(l);
-                out.mark_mm += mark;
-                out.seconds += jump / p.jump_speed.max(1.0) + mark / p.speed.max(0.1);
-                let settle = if jump > p.jump_distance_limit { p.jump_delay_max } else { p.jump_delay_min };
-                let corners = l.len().saturating_sub(2) as f64;
-                out.seconds += (settle + p.laser_on_delay + p.laser_off_delay + p.end_delay + corners * p.polygon_delay) * 1e-6;
-                if l.len() == 1 {
-                    out.seconds += p.point_time * 1e-3;
-                }
+                out.mark_mm += g::length(l);
+                out.seconds += b.seconds(pos, l);
                 pos = l[l.len() - 1];
             }
         }
@@ -114,6 +122,9 @@ impl Job {
     /// diameter: the design keeps its size all along the cup.
     fn wrap_around(self, s: &DeviceSettings) -> Result<Self> {
         let Some(b) = self.bounds() else { return Ok(self) };
+        if self.blocks().any(|b| matches!(b.lines, Lines::Grey(_))) {
+            return err("A picture in true grey does not work with the rotary. Choose dots for its shading");
+        }
         let mean = s.rotary_mean_diameter();
         let around = PI * mean;
         let per_mm = s.rotary_pulses_per_mm();
@@ -237,6 +248,24 @@ fn cut_band(l: &[Pt], y0: f64, y1: f64) -> Vec<Poly> {
     cut(l, 1, y0, y1)
 }
 
+/// The parts of a grey row inside a window; every piece keeps its darkness.
+fn cut_grey(row: &GreyRow, w: &Bounds) -> Vec<GreyRow> {
+    let mut out: Vec<GreyRow> = Vec::new();
+    for (pair, &level) in row.points.windows(2).zip(&row.levels) {
+        for piece in cut(pair, 1, w.y0, w.y1).iter().flat_map(|p| cut(p, 0, w.x0, w.x1)) {
+            let [from, to] = piece[..] else { continue };
+            match out.last_mut() {
+                Some(last) if last.points.last() == Some(&from) => {
+                    last.points.push(to);
+                    last.levels.push(level);
+                }
+                _ => out.push(GreyRow { points: vec![from, to], levels: vec![level] }),
+            }
+        }
+    }
+    out
+}
+
 /// The parts of a line with lo <= x < hi (`axis` 0) or lo <= y < hi (`axis` 1).
 fn cut(l: &[Pt], axis: usize, y0: f64, y1: f64) -> Vec<Poly> {
     if l.len() == 1 {
@@ -313,8 +342,9 @@ impl Job {
             let lines = match &b.lines {
                 Lines::Polys(p) => Lines::Polys(p.iter().flat_map(|l| inside(l)).collect()),
                 Lines::Raster(r) => Lines::Raster(r.iter().flat_map(|l| inside(l)).filter_map(|p| Some([*p.first()?, *p.last()?])).collect()),
+                Lines::Grey(g) => Lines::Grey(Grey { rows: g.rows.iter().flat_map(|r| cut_grey(r, w)).collect(), ..*g }),
             };
-            (!lines.is_empty()).then(|| Item::Mark(Block { pen: b.pen.clone(), lines, name: b.name.clone() }))
+            (!lines.is_empty()).then(|| Item::Mark(Block { pen: b.pen.clone(), lines, name: b.name.clone(), id: b.id.clone() }))
         });
         Self { items: items.collect() }
     }
@@ -348,6 +378,7 @@ impl Job {
                 match &mut b.lines {
                     Lines::Polys(p) => p.iter_mut().flatten().for_each(keep),
                     Lines::Raster(r) => r.iter_mut().flatten().for_each(keep),
+                    Lines::Grey(g) => g.rows.iter_mut().flat_map(|r| &mut r.points).for_each(keep),
                 }
             }
         }
@@ -491,6 +522,15 @@ mod tests {
         let parts = cut_band(&l, 2.0, 12.0);
         assert_eq!(parts, vec![vec![[0.0, 2.0], [0.0, 10.0], [5.0, 10.0], [5.0, 2.0]]]);
         assert_eq!(cut_band(&l, 2.0, 4.0).len(), 2);
+    }
+
+    #[test]
+    fn grey_rows_are_cut_with_their_darkness() {
+        let row = GreyRow { points: vec![[0.0, 0.0], [4.0, 0.0], [10.0, 0.0]], levels: vec![100, 200] };
+        let w = |x0, x1| Bounds { x0, y0: -1.0, x1, y1: 1.0 };
+        assert_eq!(cut_grey(&row, &w(2.0, 6.0)), vec![GreyRow { points: vec![[2.0, 0.0], [4.0, 0.0], [6.0, 0.0]], levels: vec![100, 200] }]);
+        assert_eq!(cut_grey(&row, &w(5.0, 20.0)), vec![GreyRow { points: vec![[5.0, 0.0], [10.0, 0.0]], levels: vec![200] }]);
+        assert!(cut_grey(&row, &w(11.0, 20.0)).is_empty());
     }
 
     #[test]

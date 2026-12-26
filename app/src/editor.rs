@@ -66,6 +66,8 @@ pub struct Editor {
     pub doc: Document,
     pub selected: BTreeSet<String>,
     pub changed: bool,
+    /// Another number for every state of the project.
+    pub revision: u64,
     /// Pen for new objects.
     pub pen: usize,
     /// In the order of `doc.entities`.
@@ -78,7 +80,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn open(&mut self, doc: Document) {
-        *self = Self { doc, clipboard: std::mem::take(&mut self.clipboard), ..Self::default() };
+        *self = Self { doc, clipboard: std::mem::take(&mut self.clipboard), revision: self.revision, ..Self::default() };
         self.refresh();
     }
 
@@ -146,6 +148,7 @@ impl Editor {
 
     /// Work out what changed since the last time.
     fn refresh(&mut self) {
+        self.revision += 1;
         let ctx = self.doc.context();
         let old = std::mem::take(&mut self.drawn);
         for (i, e) in self.doc.entities.iter().enumerate() {

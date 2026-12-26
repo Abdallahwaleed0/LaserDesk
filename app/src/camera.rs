@@ -469,7 +469,7 @@ impl App {
                 pick_list(cam.cameras.clone(), now, |c| Message::Camera(Cam::Choose(c))).placeholder(tr("Choose a camera")).text_size(13).padding([5, 8]).width(Length::Fill).style(list),
                 small("Photo...", Some(Message::Camera(Cam::Photo))),
             ].spacing(6).align_y(Alignment::Center),
-            row![label(tr("Strength")), slider(10.0..=100.0, cam.setup.strength, |v| Message::Camera(Cam::Strength(v))).step(5.0)].spacing(8).align_y(Alignment::Center),
+            row![label("Strength"), slider(10.0..=100.0, cam.setup.strength, |v| Message::Camera(Cam::Strength(v))).step(5.0)].spacing(8).align_y(Alignment::Center),
             text(tr("Match the picture to the field (once)")).size(14).font(BOLD),
             step("1", "Fix the camera so that it sees the whole field. Put a piece of card under the laser."),
             step("2", "Mark a square on the card. Do not move the card afterwards."),
