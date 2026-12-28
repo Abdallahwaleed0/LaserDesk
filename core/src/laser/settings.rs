@@ -30,6 +30,8 @@ params!(DeviceSettings {
     field_size: f64 = 110.0,
     /// mm that the lens can really mark, 0 = same as `field_size`
     lens_area: f64 = 0.0,
+    /// mm that one laser line is wide on the part; filled shapes are marked half of it further inside, 0 = off
+    line_width: f64 = 0.1,
     offset_x: f64 = 0.0,
     offset_y: f64 = 0.0,
     rotate: f64 = 0.0,

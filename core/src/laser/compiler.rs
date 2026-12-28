@@ -54,7 +54,11 @@ impl Block {
 impl Job {
     /// The lines of a project. `only` limits it to these object ids.
     pub fn compile(doc: &Document, s: &DeviceSettings, only: Option<&BTreeSet<String>>) -> Result<Self> {
-        let ctx = doc.context();
+        let mut ctx = doc.context();
+        if s.line_width > 0.0 {
+            let wobble = |p: &Pen| if p.wobble { p.wobble_diameter.max(0.0) } else { 0.0 };
+            ctx.line_widths = doc.pens.iter().map(|p| s.line_width + wobble(p)).collect();
+        }
         let mut job = Self::default();
         for e in &doc.entities {
             if !e.visible || !e.mark_enabled || only.is_some_and(|ids| !ids.contains(&e.id)) {
@@ -432,6 +436,29 @@ mod tests {
 
     fn turns(job: &Job) -> Vec<u16> {
         job.items.iter().filter_map(|i| if let Item::Axis(p) = i { Some(*p) } else { None }).collect()
+    }
+
+    #[test]
+    fn filled_shapes_keep_their_size() {
+        use crate::entity::{Entity, GroupParams, RectParams};
+        let mut e = Entity::new(Kind::Rect(RectParams { x: 0.0, y: 0.0, w: 10.0, h: 10.0, corner_radius: 0.0 }), "Rectangle", 0);
+        let size = |e: &Entity, line_width: f64, wobble: bool| {
+            let mut doc = Document::default();
+            doc.entities.push(e.clone());
+            doc.pens[0].wobble = wobble;
+            doc.pens[0].wobble_diameter = 0.3;
+            Job::compile(&doc, &DeviceSettings { line_width, ..Default::default() }, None).unwrap().bounds().unwrap().width()
+        };
+        assert_eq!(size(&e, 0.1, false), 10.0, "a shape without fill is marked where it is drawn");
+        e.hatch.enabled = true;
+        assert_eq!(size(&e, 0.0, false), 10.0);
+        assert!((size(&e, 0.1, false) - 9.9).abs() < 1e-3);
+        // the wobble makes the line wider, and is itself part of the bounds
+        assert!((size(&e, 0.1, true) - 9.9).abs() < 0.02);
+        // the line stays as wide in a group that was made smaller
+        let mut group = Entity::new(Kind::Group(GroupParams { children: vec![e], hatch_as_one: false }), "Group", 0);
+        group.transform = Matrix::scale(0.5, 0.5);
+        assert!((size(&group, 0.1, false) - 4.9).abs() < 1e-3);
     }
 
     #[test]

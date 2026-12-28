@@ -809,6 +809,8 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Field size", "مساحة العمل"),
     ("mm, as in EZCAD", "مم، كما في EZCAD"),
     ("Lens can mark", "العدسة تستطيع حفر"),
+    ("Laser line width", "عرض خط الليزر"),
+    ("mm, 0 = off", "مم، 0 = إيقاف"),
     ("mm, 0 = all", "مم، 0 = الكل"),
     ("Lens file (.cor)", "ملف العدسة (.cor)"),
     ("Move X", "تحريك X"),

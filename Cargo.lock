@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "laserdesk"
-version = "1.0.0-alpha.14"
+version = "1.0.0-alpha.15"
 dependencies = [
  "iced",
  "iced_runtime",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "laserdesk-core"
-version = "1.0.0-alpha.14"
+version = "1.0.0-alpha.15"
 dependencies = [
  "base64 0.22.1",
  "chrono",

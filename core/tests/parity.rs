@@ -26,7 +26,8 @@ fn compare(name: &str, same_order: bool) {
         .collect();
 
     let doc = Document::load(&file("gfm")).unwrap();
-    let s: DeviceSettings = serde_json::from_str(&std::fs::read_to_string(file("json")).unwrap()).unwrap();
+    let mut s: DeviceSettings = serde_json::from_str(&std::fs::read_to_string(file("json")).unwrap()).unwrap();
+    s.line_width = 0.0; // the Python version marks on the edge itself
     let link = Simulator::new(0.0, s.galvo_per_mm()).recording();
     let log = link.log.clone();
     let mut board = Board::new(Box::new(link), s.clone());

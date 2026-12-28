@@ -33,7 +33,7 @@ pub enum Num {
     // inbox
     InboxEvery, InboxGap, InboxAngle,
     // more of the fill, the pens and the machine
-    HatchStart, PenNo, BoardNo, PicFallbackDpi, PicDpi,
+    HatchStart, LineWidth, PenNo, BoardNo, PicFallbackDpi, PicDpi,
     Fpk, PwmHalf, PwmWidth, Standby1, Standby2, TimingMode, DelayMode, LaserMode, ControlMode,
     Fpk2a, Fpk2b, Fpk2c, Fpk2d, Fly1, Fly2, Fly3, Fly4,
     // material test grid
@@ -84,7 +84,7 @@ impl NumRef<'_> {
 pub fn step(n: Num) -> f64 {
     use Num::*;
     match n {
-        HatchGap | HatchEdge | HatchStart | HatchEnds | WobbleStep | Shrink => 0.01,
+        HatchGap | HatchEdge | HatchStart | HatchEnds | WobbleStep | Shrink | LineWidth => 0.01,
         Module | StarDepth | WobbleSize => 0.05,
         LetterGap | LineGap | Corner | Pitch | Inner | Gamma | Brightness | Contrast | DotTime | OffsetBy | RoundBy | ScaleX | ScaleY => 0.1,
         TextHeight | LabelHeight | BarHeight | Grid => 0.5,
@@ -120,6 +120,7 @@ pub fn range(n: Num) -> (f64, f64) {
         OnDelay => (-100_000.0, 100_000.0),
         DotTime | OpenMo => (0.0, 60_000.0),
         WobbleSize | WobbleStep => (0.001, 100.0),
+        LineWidth => (0.0, 1.0),
         Field | PartWidth | PartHeight => (1.0, 2000.0),
         LightPin | FootPin => (0.0, 15.0),
         RotaryDiameter | RotaryStep | RotaryRoller | RotaryDiameter2 | RotaryLength => (0.1, 5000.0),
@@ -231,6 +232,7 @@ pub fn machine(s: &mut DeviceSettings, n: Num) -> Option<NumRef<'_>> {
     Some(match n {
         Num::Field => F(&mut s.field_size),
         Num::Lens => F(&mut s.lens_area),
+        Num::LineWidth => F(&mut s.line_width),
         Num::OffsetX => F(&mut s.offset_x),
         Num::OffsetY => F(&mut s.offset_y),
         Num::Rotate => F(&mut s.rotate),

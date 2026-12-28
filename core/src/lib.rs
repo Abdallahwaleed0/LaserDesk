@@ -21,6 +21,7 @@ pub mod pens;
 pub mod presets;
 pub mod raster;
 pub mod session;
+pub mod sharp;
 pub mod strokefont;
 pub mod templates;
 pub mod trace;

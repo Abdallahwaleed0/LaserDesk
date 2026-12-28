@@ -136,6 +136,23 @@ much faster and sharper than a picture made of dots.
 
 It works best with logos and drawings in clear colours. A photo of a face stays a picture.
 
+## Sharp small text
+
+A laser line has a width. Marked exactly on the edge of a letter, half of it lands outside, so small
+letters become thick and their gaps close. LaserDesk therefore marks filled shapes half a line further
+inside. Where a stroke is thinner than the laser line, it marks one line along its middle.
+
+Set the width once in *Laser, Device* (F3), **Laser line width**. It starts at 0.1 mm.
+
+1. Mark a filled small text on scrap, with the power and speed you use for the real part.
+2. Letters still too thick, or their gaps closed: raise it by 0.02 to 0.05.
+3. Letters too thin: lower it.
+
+More power or less speed makes the line wider. 0 switches this off and marks on the edges, as
+versions before 1.0.0-alpha.15 did. Shapes without a fill and single lines stay where they are drawn.
+Codes made in LaserDesk are not changed either: they have their own setting to make the squares
+smaller. **Preview** (Ctrl+P) shows the lines as they will be marked.
+
 ## Large designs in parts
 
 A design that is bigger than the field can be marked part by part. You move the workpiece between

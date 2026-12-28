@@ -3,6 +3,7 @@
 use crate::geometry::{self as g, Bounds, Matrix, Poly, Pt, Shape};
 use crate::hatch::{HatchSet, HatchSettings};
 use crate::raster::ImageParams;
+use crate::sharp::Sharp;
 use crate::text::{self, TextParams};
 use crate::variable::{Variables, uses_mark_count};
 use crate::{Result, barcode};
@@ -85,6 +86,8 @@ pub type Toolpath = (usize, Lines);
 pub struct Context {
     pub vars: Variables,
     pub tolerance: Option<f64>,
+    /// Width of the laser line of every pen in mm, to keep filled shapes at their size. Empty: do not.
+    pub line_widths: Vec<f64>,
 }
 
 impl Context {
@@ -311,8 +314,12 @@ impl Entity {
             Kind::Point(_) => return Ok(vec![(self.pen, Lines::Polys(self.shape(ctx)?))]),
             Kind::Group(grp) if !grp.hatch_as_one => {
                 let mut out = Vec::new();
+                // the group's own scale changes the drawing, but not the width of the laser line
+                let scale = self.transform.determinant().abs().sqrt();
+                let mut ctx = ctx.clone();
+                ctx.line_widths.iter_mut().for_each(|w| *w /= scale.max(1e-6));
                 for c in grp.children.iter().filter(|c| c.mark_enabled) {
-                    for (pen, mut lines) in c.toolpaths(ctx, pass)? {
+                    for (pen, mut lines) in c.toolpaths(&ctx, pass)? {
                         lines.transform(&self.transform);
                         out.push((pen, lines));
                     }
@@ -324,15 +331,25 @@ impl Entity {
         let shape = self.shape(ctx)?;
         let mut out: Vec<Toolpath> = Vec::new();
         let hatched = self.hatch.enabled && self.can_hatch();
+        // codes have their own setting for this ("module shrink")
+        let width = ctx.line_widths.get(self.pen).copied().unwrap_or(0.0);
+        let sharp = (hatched && width > 1e-3 && !matches!(self.kind, Kind::Barcode(_))).then(|| {
+            let widest = self.hatch.sets.iter().filter(|s| s.enabled).map(|s| s.spacing).fold(0.0, f64::max);
+            Sharp::new(&shape, width, if self.hatch.mark_outline { 0.0 } else { widest })
+        });
         if hatched {
-            let fill = self.hatch.generate(&shape, pass)?;
+            let fill = self.hatch.generate(&shape, pass, sharp.as_ref())?;
             out.extend(
                 fill.into_iter()
                     .map(|(pen, l)| (pen.unwrap_or(self.pen), Lines::Polys(l))),
             );
         }
-        if !hatched || self.hatch.mark_outline {
-            let outline = shape.into_iter().filter(|p| p.len() >= 2).collect();
+        if !hatched || self.hatch.mark_outline || sharp.is_some() {
+            let outline = match sharp {
+                Some(s) if self.hatch.mark_outline => s.outline,
+                Some(s) => s.thin, // too thin for a fill line
+                None => shape.into_iter().filter(|p| p.len() >= 2).collect(),
+            };
             let at = if hatched && !self.hatch.outline_first {
                 out.len()
             } else {

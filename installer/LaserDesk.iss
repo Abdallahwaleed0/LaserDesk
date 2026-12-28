@@ -11,7 +11,7 @@
 ; the installer nor the uninstaller touches that folder.
 
 #ifndef AppVer
-  #define AppVer "1.0.0-alpha.14"
+  #define AppVer "1.0.0-alpha.15"
 #endif
 
 [Setup]
