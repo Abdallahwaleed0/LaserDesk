@@ -71,6 +71,7 @@ impl Document {
                 ..Default::default()
             },
             tolerance: None,
+            line_widths: Vec::new(),
         }
     }
 

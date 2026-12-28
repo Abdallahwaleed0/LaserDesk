@@ -60,6 +60,8 @@ website, camera positioning, and it opens your old `.ezd` files.
 ### Marking
 - **256 pens** like EZCAD2: speed, power, frequency, pulse width (MOPA), loop count, delays, wobble.
 - **Hatch fills:** up to four fills per object, each with its own angle, spacing, pen and mode.
+- **Sharp small text:** filled letters and shapes keep their drawn size, because the width of the laser
+  line is taken into account.
 - **Photos** marked as dots, with three dithering methods, or in **true grey**, where the power follows
   the brightness (not tested on a real laser yet).
 - **Preview (Ctrl+P):** watch the laser lines on the screen, in their order and at their speed.

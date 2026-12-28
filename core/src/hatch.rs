@@ -1,6 +1,7 @@
 //! Fill lines for closed outlines (even-odd rule, so the inside of an "O" stays empty).
 
 use crate::geometry::{Matrix, Poly, Pt, is_closed};
+use crate::sharp::Sharp;
 use crate::{Result, err};
 use serde::{Deserialize, Serialize};
 
@@ -75,19 +76,22 @@ impl Default for HatchSettings {
 }
 
 impl HatchSettings {
-    /// Fill lines per enabled set, with the pen each set asks for.
-    pub fn generate(&self, shape: &[Poly], pass: u32) -> Result<Vec<(Option<usize>, Vec<Poly>)>> {
+    /// Fill lines per enabled set, with the pen each set asks for. With `sharp` they stay inside
+    /// the shape although the laser line has a width.
+    pub fn generate(&self, shape: &[Poly], pass: u32, sharp: Option<&Sharp>) -> Result<Vec<(Option<usize>, Vec<Poly>)>> {
         let mut out = Vec::new();
         if !self.enabled {
             return Ok(out);
         }
+        // next to a marked outline the fill can start where the outline ends, with some overlap
+        let sharp = sharp.map(|s| (s, s.radius() * if self.mark_outline { 1.8 } else { 1.0 }));
         for set in self.sets.iter().filter(|s| s.enabled) {
             let loops = set.loops.max(1);
             for rep in 0..loops {
                 let angle = set.angle + set.auto_rotate * f64::from(pass * loops + rep);
-                let mut lines = set.lines(shape, angle)?;
+                let mut lines = set.lines(shape, angle, sharp)?;
                 if set.cross {
-                    lines.extend(set.lines(shape, angle + 90.0)?);
+                    lines.extend(set.lines(shape, angle + 90.0, sharp)?);
                 }
                 out.push((set.pen, lines));
             }
@@ -105,8 +109,18 @@ struct Span {
 }
 
 impl HatchSet {
-    fn lines(&self, shape: &[Poly], angle: f64) -> Result<Vec<Poly>> {
-        let rows = self.rows(shape, angle)?;
+    fn lines(&self, shape: &[Poly], angle: f64, sharp: Option<(&Sharp, f64)>) -> Result<Vec<Poly>> {
+        let mut rows = self.rows(shape, angle)?;
+        if let Some((sharp, gap)) = sharp {
+            let edges = sharp.turned(&Matrix::rotate(-angle), gap);
+            for row in &mut rows {
+                *row = row
+                    .iter()
+                    .flat_map(|s| edges.clear((s.x0, s.x1), s.y, gap).into_iter().map(|(x0, x1)| Span { x0, x1, y: s.y }))
+                    .filter(|s| s.x1 - s.x0 > sharp.radius() * 0.2)
+                    .collect();
+            }
+        }
         let back = Matrix::rotate(angle);
         let ends = |s: &Span| [back.apply([s.x0, s.y]), back.apply([s.x1, s.y])];
         let mut out = Vec::new();
@@ -246,7 +260,7 @@ mod tests {
             sets: vec![set],
             ..Default::default()
         }
-        .generate(shape, 0)
+        .generate(shape, 0, None)
         .unwrap()
         .remove(0)
         .1
@@ -288,6 +302,6 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(s.generate(&[rect(0.0, 0.0, 10.0, 10.0, 0.0, 0.01)], 0).is_err());
+        assert!(s.generate(&[rect(0.0, 0.0, 10.0, 10.0, 0.0, 0.01)], 0, None).is_err());
     }
 }

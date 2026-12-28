@@ -500,6 +500,7 @@ impl App {
             laser.push(self.check_box("MOPA (adjustable pulse width)", Flag::Mopa));
             laser.push(self.num("Warm-up", Num::OpenMo, "ms"));
         }
+        laser.push(self.num("Laser line width", Num::LineWidth, "mm, 0 = off"));
         laser.push(self.words_box("Only board no.", &s.serial_lock, Txt::SerialLock));
         let field = vec![
             self.num("Field size", Num::Field, "mm, as in EZCAD"),

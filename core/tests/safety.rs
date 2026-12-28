@@ -289,7 +289,8 @@ fn stop_works_during_a_pause_and_the_next_mark_is_not_paused() {
 #[test]
 fn a_cable_pulled_during_a_pause_is_noticed() {
     let mut r = Rig::new(1.0, DeviceSettings::default());
-    r.mark(&square(20.0, 2000.0), MarkOptions::default());
+    // one mark after the other, so that the job cannot end before the pause begins
+    r.mark(&square(20.0, 2000.0), MarkOptions { continuous: true, ..Default::default() });
     r.laser.pause(true);
     r.until(|e| *e == Event::State(State::Paused));
     {
